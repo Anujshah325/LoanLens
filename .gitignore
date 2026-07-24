@@ -1,0 +1,35 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+
+# Virtual environments
+.venv
+
+# Secrets — NEVER commit
+.env
+.env.*
+
+# Uploaded financial documents (PII / sensitive data)
+uploads/
+
+# MLflow tracking data (contains full document content in traces)
+mlflow.db
+mlartifacts/
+mlruns/
+*.db
+
+# Model caches (HuggingFace / PyTorch — ~500MB)
+.cache/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

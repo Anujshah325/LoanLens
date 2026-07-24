@@ -1,0 +1,41 @@
+# .dockerignore
+# Excludes large/sensitive paths from the Docker build context.
+# Without this file, Docker uploads .venv (~1.5GB), uploads/, and .env
+# into every build — causing 60+ second delays and leaking secrets.
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Environment & secrets — NEVER bake these into an image layer
+.env
+.env.*
+
+# Uploaded user files (mounted at runtime via docker-compose volumes)
+uploads/
+
+# Dev & test artifacts
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+
+# Git
+.git/
+.gitignore
+
+# MLflow local tracking data
+mlruns/
+
+# OS
+.DS_Store
+Thumbs.db

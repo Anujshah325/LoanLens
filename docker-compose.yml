@@ -1,0 +1,65 @@
+
+
+services:
+
+  
+  # API Service — GovernanceAI FastAPI application
+ 
+  api:
+    build:
+      context: .
+      target: runtime        # Use only the runtime stage of the multi-stage build.
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env                 # Loads secrets from .env (never committed to git).
+    volumes:
+      # Bind-mount the uploads directory so parsed PDFs persist across restarts.
+      - ./uploads:/app/uploads
+    networks:
+      - governance_net
+    
+    #   db:
+    #     condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s      
+
+  # ---------------------------------------------------------------------------
+  # DB Service — Local PostgreSQL (Mode B only)
+  # Not required when connecting to Neon or another external Postgres.
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:15-alpine  # Alpine variant is ~75MB smaller than the default.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-governance_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-governance_db}
+    # Port 5432 is intentionally NOT exposed to the host in production.
+    # The 'api' container reaches 'db' via the internal 'governance_net' network.
+    # Uncomment the line below only for local development inspection via psql/pgAdmin.
+    # ports:
+    #   - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - governance_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-governance_user} -d ${POSTGRES_DB:-governance_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+
+networks:
+  governance_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
