@@ -21,11 +21,13 @@ import uuid
 from decimal import Decimal
 from datetime import date, datetime
 from typing import Any
+from fastapi import UploadFile
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
-from app.core.database import save_document_evidence
-from app.services.parser import parse_financial_evidence
+from app.core.database import save_document_evidence, DocumentEvidence
+from app.core.storage import generate_presigned_post
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +37,8 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # Maximum allowed upload size (20 MB).
 MAX_UPLOAD_SIZE = 20 * 1024 * 1024
 
-
 def _make_json_safe(data: Any) -> Any:
-    """
-    Recursively converts non-JSON-serializable types (Decimal, date, datetime)
-    to their string equivalents so the dict can be safely stored in a JSONB column.
-    """
+    """Recursively converts non-JSON-serializable types for JSONB column."""
     if isinstance(data, dict):
         return {k: _make_json_safe(v) for k, v in data.items()}
     if isinstance(data, list):
@@ -51,98 +49,113 @@ def _make_json_safe(data: Any) -> Any:
         return data.isoformat()
     return data
 
-
 class DocumentIngestionService:
-    """
-    Stateless service — all dependencies are passed as method arguments.
-    This makes it trivially testable (no mocking of `self` state required).
-    """
-
     @staticmethod
-    async def ingest(
+    async def generate_upload_url(
         *,
-        file_bytes: bytes,
         filename: str,
         borrower_id: str,
         document_type: str,
         db: AsyncSession,
     ) -> dict:
         """
-        Full upload-to-database pipeline.
-
-        Args:
-            file_bytes: Raw bytes of the uploaded file.
-            filename: Original filename from the client (used for logging only).
-            borrower_id: Explicit borrower identifier from the caller.
-            document_type: Classification of the document.
-            db: An active async database session.
-
-        Returns:
-            dict with document_id, borrower_id, and extracted payload.
-
-        Raises:
-            ValueError: If the file fails validation (not a PDF or too large).
-            RuntimeError: If parsing or database save fails.
+        Creates a DB entry and returns an S3 presigned URL.
+        The client uploads to this URL, then calls process_document.
         """
-        # --- Step 1: Validate file size ---
-        if len(file_bytes) > MAX_UPLOAD_SIZE:
-            raise ValueError(
-                f"File exceeds {MAX_UPLOAD_SIZE // (1024 * 1024)}MB limit."
-            )
-
-        # --- Step 2: Validate magic bytes ---
-        # PDF files always start with "%PDF-" (hex 25 50 44 46 2D).
-        # Checking this instead of the client-supplied Content-Type header
-        # prevents spoofed uploads (e.g. executables renamed to .pdf).
-        if not file_bytes[:5] == b"%PDF-":
-            raise ValueError("File is not a valid PDF.")
-
-        # --- Step 3: Write to disk with a secure UUID filename ---
-        file_id = str(uuid.uuid4())
-        secure_filename = f"{file_id}.pdf"
-        file_path = os.path.join(UPLOAD_DIR, secure_filename)
-
-        try:
-            with open(file_path, "wb") as buffer:
-                buffer.write(file_bytes)
-        except Exception as exc:
-            logger.error("Failed to save file '%s': %s", filename, exc)
-            raise RuntimeError("Internal server error while saving document.") from exc
-
-        # --- Step 4: Parse PDF (blocking I/O → executor) ---
-        try:
-            loop = asyncio.get_event_loop()
-            extracted_evidence = await loop.run_in_executor(
-                None,
-                parse_financial_evidence,
-                file_path,
-            )
-        except Exception as exc:
-            logger.error("PDF parsing error for '%s': %s", filename, exc)
-            # Clean up orphaned file before raising.
-            if os.path.exists(file_path):
-                os.remove(file_path)
-            raise RuntimeError("Internal server error during document parsing.") from exc
-
-        # --- Step 5: Save to database ---
-        try:
-            doc = await save_document_evidence(
-                session=db,
-                borrower_id=borrower_id,
-                document_type=document_type,
-                file_path=file_path,
-                structured_data=_make_json_safe(extracted_evidence),
-            )
-        except Exception as exc:
-            logger.exception("Failed to save document evidence for '%s': %s", borrower_id, exc)
-            raise RuntimeError("Database error during evidence save.") from exc
-
+        doc_id = uuid.uuid4()
+        s3_key = f"{borrower_id}/{doc_id}.pdf"
+        
+        # Save a placeholder with status PROCESSING
+        doc = await save_document_evidence(
+            session=db,
+            borrower_id=borrower_id,
+            document_type=document_type,
+            file_path=None,
+            structured_data=None,
+            status="PROCESSING",
+            doc_id=doc_id,
+        )
+        
+        presigned_post = generate_presigned_post(object_name=s3_key)
+        
         return {
             "document_id": str(doc.id),
             "borrower_id": borrower_id,
-            "payload": extracted_evidence,
+            "presigned_post": presigned_post,
+            "s3_key": s3_key,
         }
 
+    @staticmethod
+    async def upload_local(
+        *,
+        file: UploadFile,
+        borrower_id: str,
+        document_type: str,
+        db: AsyncSession,
+    ) -> dict:
+        """
+        Takes an uploaded file directly, saves it locally, and triggers the Celery task without S3.
+        Useful for local development before an AWS account is provisioned.
+        """
+        doc_id = uuid.uuid4()
+        
+        # Save a placeholder with status PROCESSING
+        doc = await save_document_evidence(
+            session=db,
+            borrower_id=borrower_id,
+            document_type=document_type,
+            file_path=None,
+            structured_data=None,
+            status="PROCESSING",
+            doc_id=doc_id,
+        )
+        
+        # Save file to disk
+        file_path = os.path.join(UPLOAD_DIR, f"{doc_id}.pdf")
+        with open(file_path, "wb") as f:
+            while chunk := await file.read(1024 * 1024):
+                f.write(chunk)
+                
+        # Trigger celery task with s3_key=None
+        from app.worker import process_document_task
+        process_document_task.delay(str(doc_id), borrower_id, document_type, None)
+        
+        return {
+            "document_id": str(doc.id),
+            "borrower_id": borrower_id,
+            "status": "PROCESSING"
+        }
 
-# Module-level singleton — stateless, so a single instance is fine.
+    @staticmethod
+    async def process_document(
+        *,
+        document_id: str,
+        s3_key: str,
+        borrower_id: str,
+        document_type: str,
+    ) -> dict:
+        """
+        Triggers the Celery task to download, validate, and parse the document.
+        """
+        from app.worker import process_document_task
+        process_document_task.delay(document_id, borrower_id, document_type, s3_key)
+        return {"status": "PROCESSING", "document_id": document_id}
+
+    @staticmethod
+    async def get_document_status(document_id: str, db: AsyncSession) -> dict:
+        """Returns the processing status of a document."""
+        stmt = select(DocumentEvidence).where(DocumentEvidence.id == uuid.UUID(document_id))
+        result = await db.execute(stmt)
+        doc = result.scalar_one_or_none()
+        
+        if not doc:
+            raise LookupError(f"Document {document_id} not found.")
+            
+        return {
+            "document_id": str(doc.id),
+            "status": doc.status,
+            "borrower_id": doc.borrower_id,
+            "extracted_at": doc.extracted_at.isoformat() if doc.extracted_at else None
+        }
+
 document_service = DocumentIngestionService()

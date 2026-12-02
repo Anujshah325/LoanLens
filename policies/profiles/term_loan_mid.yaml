@@ -1,0 +1,98 @@
+# EXAMPLE VALUES — shipped with LoanLens to show the format (M11 §6, R-13).
+# Every lender must review and set its own values before real use.
+# Rule: change ANYTHING in this file → bump `version`.
+profile_key: term_loan_mid
+version: "1.0.0"
+name: "Term loan — mid ticket (EXAMPLE VALUES)"
+description: "Example profile for larger term loans with full financials and bureau checks."
+currency: INR
+ticket_size: { min: "5000000.00", max: "20000000.00" }
+tenure_months: { min: 12, max: 60 }
+default_interest_rate_annual: "0.155000"
+
+required_documents:
+  - { type: BANK_STATEMENT,      severity_if_missing: CRITICAL }
+  - { type: GST_RETURN,          severity_if_missing: HIGH }
+  - { type: ITR,                 severity_if_missing: HIGH }
+  - { type: FINANCIAL_STATEMENT, severity_if_missing: HIGH }
+  - { type: BUREAU_REPORT,       severity_if_missing: HIGH }
+
+extraction:
+  balance_ok_min: "0.98"
+  balance_ok_partial_min: "0.90"
+
+metrics:
+  analysis_window_months: 12
+  min_months_required: 12
+  count_cash_deposits_as_revenue: false
+  income_margin_ratio: "1.00"
+  emi_min_occurrences: 3
+  emi_amount_tolerance_pct: "2"
+  round_trip_days: 3
+  round_trip_tolerance_pct: "5"
+  round_trip_min_amount: "100000.00"
+  citation_min_amount: "25000.00"
+
+tolerances:
+  declared_revenue_pct: "15"
+  declared_revenue_critical_pct: "35"
+  emi_abs: "5000.00"
+  emi_pct: "10"
+  declared_turnover_pct: "15"
+  gst_bank_ratio_min: "0.75"
+  gst_bank_ratio_max: "1.25"
+  itr_gst_pct: "10"
+  financials_gst_pct: "10"
+
+limits:
+  foir_max: "0.45"
+  foir_critical: "0.65"
+  dscr_min: "1.25"
+  non_operating_credit_ratio_max: "0.20"
+  cash_deposit_ratio_max: "0.20"
+  bounce_count_medium: 1
+  bounce_count_high: 2
+  negative_balance_days_max: 3
+  abb_to_emi_min: "2.0"
+  revenue_volatility_max: "0.40"
+  customer_concentration_max: "0.40"
+  unclassified_ratio_max: "0.05"
+  dpd_high: 30
+  dpd_critical: 60
+  enquiries_6m_max: 4
+  gst_late_filings_max: 2
+
+severity_overrides:
+  FND_BANK_HIGH_CASH_DEPOSITS: HIGH
+
+ai_findings:
+  FND_AI_AUDITOR_QUALIFICATION: HIGH
+  FND_AI_GOING_CONCERN: CRITICAL
+  FND_AI_RELATED_PARTY: HIGH
+  FND_AI_CONTINGENT_LIABILITY: MEDIUM
+  FND_AI_NARRATIVE_INCONSISTENCY: MEDIUM
+  FND_AI_OTHER: LOW
+
+tier_rules:
+  - id: R_DSCR_BELOW_ONE
+    description: "Cash flow cannot cover debt service"
+    when: { metric: dscr, op: lt, value: "1.0" }
+    tier_floor: 4
+  - id: R_FOIR_HARD_LIMIT
+    description: "FOIR above critical limit"
+    when: { metric: foir_ratio, op: gt, value: "0.65" }
+    tier_floor: 4
+  - id: R_ANY_IDENTITY_ISSUE
+    when: { finding_category: IDENTITY }
+    tier_floor: 4
+  - id: R_SERIOUS_DELINQUENCY_WITH_THIN_HISTORY
+    description: "Bureau overdue combined with short banking history"
+    when:
+      all:
+        - { metric: bureau_max_dpd_12m, op: gte, value: "30" }
+        - { metric: window_months, op: lt, value: "12" }
+    tier_floor: 4
+
+review:
+  comments_required_from_tier: 2
+  sla_hours_by_tier: { "1": 48, "2": 36, "3": 24, "4": 8 }

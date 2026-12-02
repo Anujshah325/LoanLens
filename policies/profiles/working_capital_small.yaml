@@ -1,0 +1,90 @@
+# EXAMPLE VALUES — shipped with LoanLens to show the format (M11 §3, R-13).
+# Every lender must review and set its own values before real use.
+# Rule: change ANYTHING in this file → bump `version`. Startup refuses a changed file whose
+# version already exists with different content.
+profile_key: working_capital_small
+version: "1.0.0"
+name: "Working capital — small ticket (EXAMPLE VALUES)"
+description: "Example profile shipped with LoanLens. Lenders must set their own values."
+currency: INR
+ticket_size: { min: "200000.00", max: "5000000.00" }
+tenure_months: { min: 6, max: 36 }
+default_interest_rate_annual: "0.180000"
+
+required_documents:
+  - { type: BANK_STATEMENT, severity_if_missing: CRITICAL }
+  - { type: GST_RETURN,     severity_if_missing: HIGH }
+  - { type: ITR,            severity_if_missing: MEDIUM }
+
+extraction:
+  balance_ok_min: "0.98"
+  balance_ok_partial_min: "0.90"
+
+metrics:
+  analysis_window_months: 12
+  min_months_required: 6
+  count_cash_deposits_as_revenue: false
+  income_margin_ratio: "1.00"
+  emi_min_occurrences: 3
+  emi_amount_tolerance_pct: "2"
+  round_trip_days: 3
+  round_trip_tolerance_pct: "5"
+  round_trip_min_amount: "50000.00"
+  citation_min_amount: "10000.00"
+
+tolerances:
+  declared_revenue_pct: "15"
+  declared_revenue_critical_pct: "40"
+  emi_abs: "2000.00"
+  emi_pct: "10"
+  declared_turnover_pct: "20"
+  gst_bank_ratio_min: "0.70"
+  gst_bank_ratio_max: "1.30"
+  itr_gst_pct: "15"
+  financials_gst_pct: "15"
+
+limits:
+  foir_max: "0.50"
+  foir_critical: "0.70"
+  dscr_min: "1.25"
+  non_operating_credit_ratio_max: "0.25"
+  cash_deposit_ratio_max: "0.30"
+  bounce_count_medium: 1
+  bounce_count_high: 3
+  negative_balance_days_max: 5
+  abb_to_emi_min: "1.5"
+  revenue_volatility_max: "0.50"
+  customer_concentration_max: "0.50"
+  unclassified_ratio_max: "0.10"
+  dpd_high: 30
+  dpd_critical: 90
+  enquiries_6m_max: 6
+  gst_late_filings_max: 3
+
+severity_overrides: {}
+
+ai_findings:
+  FND_AI_AUDITOR_QUALIFICATION: HIGH
+  FND_AI_GOING_CONCERN: CRITICAL
+  FND_AI_RELATED_PARTY: MEDIUM
+  FND_AI_CONTINGENT_LIABILITY: MEDIUM
+  FND_AI_NARRATIVE_INCONSISTENCY: MEDIUM
+  FND_AI_OTHER: LOW
+
+tier_rules:
+  - id: R_FOIR_HARD_LIMIT
+    description: "FOIR above critical limit"
+    when: { metric: foir_ratio, op: gt, value: "0.70" }
+    tier_floor: 4
+  - id: R_ANY_IDENTITY_ISSUE
+    description: "Any identity inconsistency across documents"
+    when: { finding_category: IDENTITY }
+    tier_floor: 4
+  - id: R_THIN_HISTORY
+    description: "Less than 6 months of bank history"
+    when: { metric: window_months, op: lt, value: "6" }
+    tier_floor: 3
+
+review:
+  comments_required_from_tier: 3
+  sla_hours_by_tier: { "1": 72, "2": 48, "3": 24, "4": 12 }

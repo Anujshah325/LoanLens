@@ -12,6 +12,7 @@ The router should never interact with the LangGraph graph directly.
 It calls methods on `workflow_orchestration_service` and returns the result.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import uuid
@@ -25,6 +26,8 @@ from app.core.database import (
     append_audit_log,
     get_document_evidence,
 )
+from app.domain.enums import AuditEventType
+from app.services.audit_service import Actor, append_event, to_audit_value
 from app.services.workflow import get_compiled_graph
 
 logger = logging.getLogger(__name__)
@@ -37,7 +40,41 @@ class WorkflowOrchestrationService:
     """
 
     # ------------------------------------------------------------------
-    # START WORKFLOW
+    # ENQUEUE WORKFLOW (Background Celery dispatch)
+    # ------------------------------------------------------------------
+    @staticmethod
+    async def enqueue_start(
+        *,
+        borrower_id: str,
+        callback_url: str | None,
+        db: AsyncSession,
+    ) -> dict:
+        """
+        Verify COMPLETED evidence exists for `borrower_id`, enqueue the
+        background Celery workflow task, and return immediately with 202 metadata.
+        """
+        doc_record = await get_document_evidence(db, borrower_id)
+        if not doc_record:
+            raise LookupError(
+                f"No completed document evidence found for borrower '{borrower_id}'."
+            )
+
+        thread_id = str(uuid.uuid4())
+        from app.worker import run_workflow_task
+
+        run_workflow_task.delay(
+            thread_id=thread_id,
+            borrower_id=borrower_id,
+            callback_url=callback_url,
+        )
+        return {
+            "status": "accepted",
+            "thread_id": thread_id,
+            "message": "Workflow enqueued for background execution.",
+        }
+
+    # ------------------------------------------------------------------
+    # START WORKFLOW (Worker execution)
     # ------------------------------------------------------------------
     @staticmethod
     async def start(
@@ -45,6 +82,7 @@ class WorkflowOrchestrationService:
         borrower_id: str,
         callback_url: str | None,
         checkpointer: AsyncPostgresSaver,
+        thread_id: str | None = None,
     ) -> dict:
         """
         Fetches evidence, streams the LangGraph execution, and optionally
@@ -54,13 +92,14 @@ class WorkflowOrchestrationService:
             borrower_id: The borrower whose evidence should be evaluated.
             callback_url: Optional webhook URL to POST the result to.
             checkpointer: The LangGraph PostgreSQL checkpointer.
+            thread_id: Optional pre-allocated LangGraph thread ID.
 
         Returns:
             dict with status ("completed" | "interrupted"), thread_id, and
             either final_state or a pause message.
 
         Raises:
-            LookupError: If no document evidence exists for the borrower.
+            LookupError: If no completed document evidence exists for the borrower.
         """
         # Open and close the DB connection quickly so it doesn't sit idle
         # during the long LLM execution (preventing idle timeouts from Neon).
@@ -71,8 +110,8 @@ class WorkflowOrchestrationService:
             extracted_evidence = doc_record.structured_data
 
         graph = get_compiled_graph(checkpointer=checkpointer)
-        thread_id = str(uuid.uuid4())
-        config = {"configurable": {"thread_id": thread_id}}
+        resolved_thread_id = thread_id or str(uuid.uuid4())
+        config = {"configurable": {"thread_id": resolved_thread_id}}
 
         state_generator = graph.astream(
             {
@@ -91,19 +130,18 @@ class WorkflowOrchestrationService:
         if state_snapshot.next:
             result = {
                 "status": "interrupted",
-                "thread_id": thread_id,
+                "thread_id": resolved_thread_id,
                 "message": "Workflow paused for human review.",
             }
         else:
             result = {
                 "status": "completed",
-                "thread_id": thread_id,
+                "thread_id": resolved_thread_id,
                 "final_state": final_state,
             }
 
-        # Fire-and-forget webhook if a callback URL was provided.
         if callback_url:
-            asyncio.create_task(_fire_webhook(str(callback_url), result))
+            await _fire_webhook(str(callback_url), result)
 
         return result
 
@@ -132,6 +170,8 @@ class WorkflowOrchestrationService:
             raise LookupError(f"Workflow thread '{thread_id}' not found.") from exc
 
         if not state_snapshot.next:
+            if not state_snapshot.values:
+                return {"status": "pending", "thread_id": thread_id}
             return {"status": "completed", "state": state_snapshot.values}
 
         return {
@@ -182,18 +222,50 @@ class WorkflowOrchestrationService:
         risk_tier = final_state.get("risk_tier") or 1 if final_state else 1
         borrower_id = final_state.get("borrower_id") or "unknown" if final_state else "unknown"
         anomalies: dict = final_state.get("identified_anomalies") or {} if final_state else {}
+        evidence: dict = final_state.get("evidence") or {} if final_state else {}
+        file_checksum = evidence.get("file_checksum", "N/A")
+        document_id_str = evidence.get("document_id")
+        
+        document_id = None
+        if document_id_str:
+            try:
+                document_id = uuid.UUID(document_id_str)
+            except ValueError:
+                pass
 
         audit_data = {
             "workflow_thread_id": thread_id,
             "borrower_id": borrower_id,
+            "document_id": document_id,
             "action_type": "PROPOSAL_REVIEW",
             "risk_tier": risk_tier,
             "proposed_diff": proposed_diff,
             "ai_reasoning": json.dumps(anomalies) if anomalies else "No anomalies detected",
             "human_reviewer_id": reviewer_id,
             "human_decision": decision,
+            "file_checksum": file_checksum,
         }
 
+        comments_hash = (
+            hashlib.sha256(comments.encode("utf-8")).hexdigest() if comments else None
+        )
+        await append_event(
+            db,
+            event_type=AuditEventType.DECISION_RECORDED,
+            actor=Actor.reviewer(reviewer_id),
+            payload=to_audit_value(
+                {
+                    "thread_id": thread_id,
+                    "borrower_id": borrower_id,
+                    "document_id": document_id,
+                    "decision": decision,
+                    "risk_tier": risk_tier,
+                    "reviewer_id": reviewer_id,
+                    "comments_hash": comments_hash,
+                    "file_checksum": file_checksum,
+                }
+            ),
+        )
         await append_audit_log(db, audit_data)
 
         return {

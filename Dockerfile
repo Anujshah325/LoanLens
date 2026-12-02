@@ -10,7 +10,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 COPY pyproject.toml uv.lock ./
 
 
-RUN uv sync --frozen --no-cache
+RUN uv sync --frozen --no-dev --no-cache
 
 
 

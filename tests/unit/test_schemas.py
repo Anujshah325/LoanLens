@@ -53,7 +53,14 @@ class TestFinancialEvidence:
 
 class TestIdentifiedAnomalies:
     def _make_item(self, ref="TXN-001", amount="50000.00", flag="Owner capital, not revenue."):
-        return AnomalyItem(transaction_ref=ref, amount=amount, flag=flag)
+        return AnomalyItem(
+            transaction_ref=ref, 
+            amount=amount, 
+            flag=flag,
+            severity="HIGH",
+            confidence_score=0.9,
+            possible_root_cause="Personal funds transferred to business account."
+        )
 
     def test_empty_categories_valid(self):
         result = IdentifiedAnomalies(anomalies_by_category={}, total_anomalies=0)

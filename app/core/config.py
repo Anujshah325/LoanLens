@@ -1,5 +1,18 @@
-import os
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_VALID_APP_ENVS = frozenset({"dev", "test", "staging", "prod"})
+_VALID_LLM_PROVIDERS = frozenset({"openai", "anthropic", "nvidia", "mock"})
+_PROVIDER_KEY_ATTR: dict[str, str] = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+}
+_PROVIDER_MODEL_ATTR: dict[str, str] = {
+    "openai": "OPENAI_MODEL",
+    "anthropic": "ANTHROPIC_MODEL",
+    "nvidia": "NVIDIA_MODEL",
+}
 
 
 class Settings(BaseSettings):
@@ -9,8 +22,14 @@ class Settings(BaseSettings):
     and never hardcoded in source code.
     """
 
+    # --- Application ---
+    APP_ENV: str = "dev"
+    APP_VERSION: str = "1.1.0"
+    STARTUP_DB_TIMEOUT_SECONDS: int = 15
+
     # --- Security ---
-    ADMIN_API_KEY: str
+    BOOTSTRAP_ADMIN_API_KEY: str | None = None
+    ADMIN_API_KEY: str | None = None
     # Comma-separated list of allowed CORS origins.
     # Example: "https://dashboard.example.com,https://admin.example.com"
     # Set to "*" ONLY during local development — never in production.
@@ -20,35 +39,42 @@ class Settings(BaseSettings):
     # How many days before uploaded PDFs are deleted on server startup.
     UPLOAD_RETENTION_DAYS: int = 90
 
+    # --- Policy profiles (M11) ---
+    # Directory of lender policy profile YAML files, loaded and snapshotted at startup.
+    POLICY_PROFILES_DIR: str = "policies/profiles"
+
     # --- PostgreSQL ---
-    POSTGRES_USER: str = "governance_user"
+    POSTGRES_USER: str
     POSTGRES_PASSWORD: str
-    POSTGRES_DB: str = "governance_db"
-    POSTGRES_HOST: str = "localhost"
-    POSTGRES_PORT: str = "5432"
+    POSTGRES_DB: str
+    POSTGRES_HOST: str
+    POSTGRES_PORT: str
     POSTGRES_SSL: str | None = None
 
     # --- LLM Provider ---
-    # Supported values: "openai" | "anthropic" | "gemini" | "nvidia"
+    # Supported values: "openai" | "anthropic" | "nvidia" | "mock" ("mock" only in dev/test)
     LLM_PROVIDER: str = "openai"
     OPENAI_API_KEY: str | None = None
     OPENAI_MODEL: str = "gpt-4o"
     ANTHROPIC_API_KEY: str | None = None
-    ANTHROPIC_MODEL: str = "claude-3-5-sonnet-20240620"
-    GEMINI_API_KEY: str | None = None
+    ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
     NVIDIA_API_KEY: str | None = None
     NVIDIA_MODEL: str = "z-ai/glm-5.2"
+    LLM_TIMEOUT_SECONDS: int = 120
+    LLM_MAX_RETRIES: int = 3
 
     # --- AI Harness: LangSmith ---
     # Enable by setting LANGCHAIN_TRACING_V2=true and providing LANGCHAIN_API_KEY.
     # LangSmith traces every LLM call: inputs, outputs, latency, and token costs.
-    LANGCHAIN_TRACING_V2: str = "true"
+    # Off by default (D-026): traces contain borrower document text. Enable only with
+    # synthetic data (R-17).
+    LANGCHAIN_TRACING_V2: str = "false"
     LANGCHAIN_API_KEY: str | None = None
     LANGCHAIN_PROJECT: str = "governance-ai-pipeline"
 
     # --- AI Harness: MLflow ---
     # Used for experiment tracking and model lineage alongside LangSmith.
-    MLFLOW_TRACKING_URI: str = "http://localhost:5000"
+    MLFLOW_TRACKING_URI: str = "http://127.0.0.1:5000"
 
     # --- Cache settings ---
     HF_HOME: str | None = None
@@ -58,6 +84,17 @@ class Settings(BaseSettings):
     # LOG_FORMAT: "json" (production) or "text" (local dev, default)
     LOG_FORMAT: str = "json"
     LOG_LEVEL: str = "INFO"
+
+    # --- S3 / MinIO Configuration ---
+    AWS_ACCESS_KEY_ID: str
+    AWS_SECRET_ACCESS_KEY: str
+    AWS_REGION: str
+    S3_ENDPOINT_URL: str | None = None
+    S3_BUCKET_NAME: str
+
+    # --- Celery Configuration ---
+    CELERY_BROKER_URL: str = "sqla+sqlite:///celery_broker.sqlite"
+    CELERY_RESULT_BACKEND: str = "db+sqlite:///celery_backend.sqlite"
 
     @property
     def async_database_url(self) -> str:
@@ -93,10 +130,14 @@ class Settings(BaseSettings):
         """
         from urllib.parse import quote_plus
         encoded_password = quote_plus(self.POSTGRES_PASSWORD)
+        # Defaults to `require` (Neon/managed Postgres) but honours an explicit POSTGRES_SSL,
+        # e.g. `disable` for the docker-compose `db` service, which has no SSL. Previously this
+        # was hard-coded, so outside dev the app refused to start against the local db.
+        sslmode = self.POSTGRES_SSL or "require"
         url = (
             f"postgresql://{self.POSTGRES_USER}:{encoded_password}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
-            f"?sslmode=require"
+            f"?sslmode={sslmode}"
             f"&connect_timeout=10"
             f"&keepalives=1"
             f"&keepalives_idle=30"
@@ -105,7 +146,54 @@ class Settings(BaseSettings):
         )
         return url
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    @model_validator(mode="after")
+    def _validate_runtime_settings(self) -> "Settings":
+        self.APP_ENV = self.APP_ENV.strip().lower()
+        if self.APP_ENV not in _VALID_APP_ENVS:
+            raise ValueError(
+                f"Invalid APP_ENV '{self.APP_ENV}'. "
+                f"Must be one of: {', '.join(sorted(_VALID_APP_ENVS))}."
+            )
+
+        self.LLM_PROVIDER = self.LLM_PROVIDER.strip().lower()
+        if self.LLM_PROVIDER not in _VALID_LLM_PROVIDERS:
+            raise ValueError(
+                f"Invalid LLM_PROVIDER '{self.LLM_PROVIDER}'. "
+                f"Must be one of: {', '.join(sorted(_VALID_LLM_PROVIDERS))}."
+            )
+
+        is_dev_or_test = self.APP_ENV in {"dev", "test"}
+        if self.LLM_PROVIDER == "mock":
+            if not is_dev_or_test:
+                raise ValueError(
+                    "LLM_PROVIDER='mock' is permitted only when APP_ENV is 'dev' or 'test'."
+                )
+            return self
+
+        key_attr = _PROVIDER_KEY_ATTR[self.LLM_PROVIDER]
+        if not is_dev_or_test and not getattr(self, key_attr):
+            raise ValueError(
+                f"{key_attr} is required when LLM_PROVIDER='{self.LLM_PROVIDER}' "
+                f"and APP_ENV='{self.APP_ENV}'."
+            )
+        return self
+
+    def llm_identity(self) -> tuple[str, str | None]:
+        """Return (provider, model_id) for audit and observability; ('mock', None) in mock mode."""
+        provider = self.LLM_PROVIDER.lower()
+        if provider == "mock":
+            return ("mock", None)
+        key_attr = _PROVIDER_KEY_ATTR.get(provider)
+        if key_attr and not getattr(self, key_attr):
+            return ("mock", None)
+        model_attr = _PROVIDER_MODEL_ATTR.get(provider)
+        return (provider, getattr(self, model_attr) if model_attr else None)
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 settings = Settings()

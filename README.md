@@ -1,111 +1,80 @@
-# Governance-Aligned Financial AI Pipeline
+# LoanLens
 
-A production-grade, enterprise-ready **Governance-Aligned Financial AI Pipeline** designed to maintain a strict boundary between probabilistic AI reasoning (LLMs) and deterministic system execution (Pydantic validation, financial calculations, and cryptographic audit ledgers).
+**LoanLens** is a backend underwriting copilot for lenders making small-business (MSME) loans in India. A borrower submits their financial documents (bank statements, GST returns, ITR, financial statements, credit bureau report, KYC, existing loan statements) either as one combined PDF or as labelled per-document files (PDF or image). LoanLens extracts and verifies the evidence, uses AI only to read and classify, computes every number deterministically in Python (`Decimal`), reconciles what was declared against what the documents prove, applies the lender's configurable policy profile to assign a risk tier, and hands the review package to a human underwriter for final approval or rejection — with every step recorded in a tamper-evident audit ledger.
 
----
-
-## 🚀 Key Features & Architecture
-
-### 1. **Decoupled Service Layer Architecture**
-- **Thin HTTP Controllers (`app/api/routes.py`)**: Responsible strictly for HTTP routing, request parsing, authentication headers (`X-API-Key`), and response mapping.
-- **Dedicated Service Layer**:
-  - `DocumentIngestionService`: PDF upload validation (magic bytes, size caps), layout extraction, and financial evidence storage.
-  - `WorkflowOrchestrationService`: LangGraph multi-agent orchestration, state persistence, risk-tiering evaluation, and human-in-the-loop gate handling.
-  - `AuditService`: Retrieval and SHA-256 cryptographic chain verification for audit ledgers.
-
-### 2. **Multi-Agent Governance Workflow (LangGraph)**
-- **Agent 1 (Cross Examiner / Detective)**: Inspects financial evidence for numerical inconsistencies, revenue/expense anomalies, or tax discrepancies.
-- **Agent 2 (Proposal Generator / Architect)**: Formulates structured, minimal JSON patches (diffs) to correct identified anomalies.
-- **Deterministic Risk Tiering Engine**: Rules-based calculator assigning Risk Tiers (Tier 1–4). Tiers 3 & 4 (High/Critical) trigger a deterministic `human_gate` requiring human operator sign-off before state modification.
-- **PostgreSQL Checkpointer**: Saves full execution graph state to Postgres (`AsyncPostgresSaver`) on `interrupt()`.
-
-### 3. **Cryptographic Audit Ledger**
-- Implements a tamper-evident audit trail where every node state transition is cryptographically chained using SHA-256 (`prev_hash` -> `self_hash`).
-- Exposes verification logic to detect any unauthorized database modifications.
-
-### 4. **Observability & Resilience**
-- **LangSmith Tracing**: Full prompt tracing, token count tracking, and step latency monitoring.
-- **MLflow Lineage**: Model tracking and pipeline execution logging.
-- **Rate Limiting (`slowapi`)**: Prevents API abuse on workflow execution and upload endpoints.
-- **Request Tracing (`X-Request-ID`)**: Middleware ensuring end-to-end request tracing across all logs and responses.
-- **Automated Lifecycle Maintenance**: Lifespan cleanup hook deleting uploaded files older than configurable retention period (`UPLOAD_RETENTION_DAYS`).
+> **Developers & AI Agents:** Read [docs/README.md](docs/README.md) first. The `docs/` directory is the single source of truth for LoanLens architecture, rules, roadmap, and module specifications.
 
 ---
 
-## 🛠️ Tech Stack
+## Documentation Index
 
-- **Framework**: FastAPI (Async Python 3.13)
-- **Agentic Workflow**: LangGraph, LangChain (`langchain-nvidia-ai-endpoints`, `langchain-openai`, `langchain-anthropic`)
-- **Database & State**: PostgreSQL (Async SQLAlchemy 2.0 + asyncpg), `langgraph-checkpoint-postgres`
-- **Data Validation & Parsing**: Pydantic v2 (Decimal fields for exact financial math), PyPDF
-- **Security & Rate Limiting**: SlowAPI, Cryptographic Hash Chains (SHA-256)
-- **Dependency Management**: `uv`
-
----
-
-## 📋 Setup & Installation
-
-### 1. **Prerequisites**
-- Python `>= 3.13`
-- `uv` installed (`pip install uv` or via standalone installer)
-- PostgreSQL (Local Docker or cloud instance such as Neon.tech)
-
-### 2. **Configure Environment**
-Copy `.env.example` to `.env` and fill in required database credentials and provider API keys:
-```bash
-cp .env.example .env
-```
-Key configuration parameters in `.env`:
-- `ADMIN_API_KEY`: API key for accessing protected endpoints (`X-API-Key` header).
-- `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_PORT`, `POSTGRES_SSL`
-- `LLM_PROVIDER`: Choose from `nvidia`, `openai`, `anthropic`, or `gemini`.
-- `NVIDIA_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`
-
-### 3. **Install Dependencies**
-```bash
-uv sync
-```
-
-### 4. **Run the Database (Local Docker)**
-If running PostgreSQL locally via Docker Compose:
-```bash
-docker-compose up -d
-```
-
-### 5. **Run the Server**
-```bash
-uv run uvicorn app.main:app --reload
-```
-The server will start at `http://localhost:8000`. Interactive OpenAPI documentation will be available at `http://localhost:8000/docs`.
+- Start here: [docs/README.md](docs/README.md)
+- Mandatory rules: [docs/RULES.md](docs/RULES.md)
+- Current status & next task: [docs/PROGRESS.md](docs/PROGRESS.md)
+- Target architecture & roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md)
+- Current legacy implementation details: [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md)
 
 ---
 
-## 🧪 Testing
+## Prerequisites
 
-Run the full suite of unit and integration tests:
+- Python `>= 3.13` (see `.python-version`)
+- [`uv`](https://docs.astral.sh/uv/) package manager
+- PostgreSQL 15+ (local Docker Compose or external Postgres such as Neon)
+- S3-compatible object storage (MinIO via Docker Compose or AWS S3)
+
+---
+
+## Setup & Running Locally
+
+1. **Install dependencies:**
+   ```bash
+   uv sync
+   ```
+
+2. **Configure environment:**
+   Ensure a `.env` file exists at the project root with your database, S3/MinIO, API key, and LLM provider settings (see [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md#7-current-configuration-env) and [docs/modules/M01_platform_core.md](docs/modules/M01_platform_core.md#5-configuration-complete-target-list--keep-envexample-in-sync)).
+
+3. **Start infrastructure (optional local Docker):**
+   ```bash
+   docker-compose up -d db redis minio
+   ```
+
+4. **Apply database migrations:**
+   ```bash
+   # Fresh database:
+   uv run alembic upgrade head
+
+   # Existing pre-Alembic database already carrying the legacy schema:
+   uv run alembic stamp 20261201_1820
+   ```
+
+5. **Run the API server and Celery worker (two terminals):**
+   ```bash
+   # Terminal 1 — FastAPI server (http://localhost:8000, OpenAPI at /docs)
+   uv run uvicorn app.main:app --reload
+
+   # Terminal 2 — Celery worker (--pool=solo is required on Windows)
+   uv run celery -A app.worker.celery_app worker --loglevel=info --pool=solo
+   ```
+
+---
+
+## Testing
+
+All tests run offline using mocks for DB, S3, and LLM providers:
+
 ```bash
-# Run unit tests (Schemas, Risk Tiering, Security)
-uv run pytest tests/unit/ -v
-
-# Run integration tests (API Routes)
-uv run pytest tests/integration/ -v
-
-# Run all tests
+# Run full suite
 uv run pytest
+
+# Run unit or integration suites separately
+uv run pytest tests/unit/ -v
+uv run pytest tests/integration/ -v
 ```
 
 ---
 
-## 📍 API Reference Overview
+## Windows + Python 3.13 Note
 
-All protected routes require the header `X-API-Key: <ADMIN_API_KEY>`.
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Server & Database connectivity health check |
-| `POST` | `/api/v1/documents/upload` | Upload PDF financial document for layout parsing & storage |
-| `POST` | `/api/v1/workflows/start` | Trigger multi-agent governance pipeline for a borrower |
-| `POST` | `/api/v1/workflows/{thread_id}/resume` | Resume human-gated workflow (decision: `APPROVED` / `REJECTED`) |
-| `GET` | `/api/v1/audit/ledger/{borrower_id}` | Retrieve and verify cryptographic audit ledger |
-
-
+On some Windows setups with Python 3.13, `platform.system()` / `platform.machine()` trigger a WMI query that can deadlock when SQLAlchemy or Boto3 loads. `app/main.py` and `app/worker.py` include `platform` monkeypatches and `WindowsSelectorEventLoopPolicy()` to avoid this; keep them intact when editing startup code (see [docs/RULES.md](docs/RULES.md) R-29).

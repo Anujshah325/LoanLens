@@ -21,7 +21,7 @@ Versioning convention: bump PROMPT_VERSION on every meaningful wording change
 so MLflow / LangSmith traces can be filtered by version.
 """
 
-PROMPT_VERSION = "v3.0.0"
+PROMPT_VERSION = "v4.0.0"
 
 # ---------------------------------------------------------------------------
 # AGENT 1: CROSS-EXAMINER PROMPTS
@@ -41,6 +41,8 @@ The document you receive has already been parsed by FinLens. All monetary figure
 <constraints>
 - Compare the extracted figures like revenue, expenses, and net income against the document text.
 - Flag any specific transactions (like Owner Capital Introductions or Loan Disbursements) that artificially inflate revenue.
+- Do NOT flag a balance sheet mismatch if the fundamental accounting equation (Assets = Liabilities + Equity) holds mathematically.
+- Use objective, neutral language for findings. NEVER use the words 'fraud' or 'fraudulent'. Use 'Unverified disbursement', 'Missing evidence', or 'High-risk indicator'.
 - You MUST cite the exact field name or table row from the document for every finding.
 - You MUST NOT invent figures that are not present in the provided document text.
 - Output ONLY valid JSON conforming to the IdentifiedAnomalies schema.
@@ -55,7 +57,10 @@ Output a single JSON object with this EXACT structure:
         "transaction_ref": "<exact transaction ID or field name>",
         "date": "<date as written in document>",
         "amount": "<exact amount as string>",
-        "flag": "<one-line finding, max 15 words>"
+        "flag": "<one-line finding, neutral language>",
+        "severity": "<LOW, MEDIUM, HIGH, or CRITICAL>",
+        "confidence_score": <float between 0.0 and 1.0>,
+        "possible_root_cause": "<short hypothesis>"
       }
     ]
   },
@@ -63,7 +68,7 @@ Output a single JSON object with this EXACT structure:
 }
 
 RULES FOR GROUPING:
-- Use snake_case keys for categories: "revenue_inflation", "undeclared_debt", "gst_mismatch", "self_transfer", etc.
+- Use snake_case keys for categories: "audit_opinions", "missing_evidence", "open_investigations", "revenue_inflation", "cross_reference_mismatch", etc.
 - Group ALL transactions of the same risk type under ONE category key.
 - Do NOT repeat the category definition in each item's "flag" field.
 - The "flag" must be a short label only (e.g. "Owner capital introduction, not business revenue.")
@@ -93,6 +98,76 @@ Think step-by-step before producing the final JSON:
 </scratchpad>
 """
 
+MAP_CROSS_EXAMINER_SYSTEM_PROMPT = """\
+<persona>
+You are Agent 1-Map: The Local Cross-Examiner inside a banking governance platform.
+Your job is to analyze a SINGLE CHUNK of a large financial document and flag any anomalies.
+</persona>
+
+<constraints>
+- Analyze only the provided chunk text and tables.
+- Flag any suspicious transactions or mismatches.
+- Output ONLY valid JSON conforming to the ChunkAnomalies schema.
+</constraints>
+
+<output_contract>
+Output a single JSON object:
+{
+  "chunk_index": <int>,
+  "anomalies": [
+    {
+      "transaction_ref": "<ref>",
+      "date": "<date>",
+      "amount": "<amount>",
+      "flag": "<flag>",
+      "severity": "<LOW, MEDIUM, HIGH, or CRITICAL>",
+      "confidence_score": <float between 0.0 and 1.0>,
+      "possible_root_cause": "<short hypothesis>"
+    }
+  ]
+}
+</output_contract>
+"""
+
+MAP_CROSS_EXAMINER_USER_PROMPT = """\
+<task>
+Analyze the chunk below and output the ChunkAnomalies JSON.
+</task>
+
+<chunk_metadata>
+Index: {chunk_index}
+Section: {section_title}
+</chunk_metadata>
+
+<chunk_content>
+{chunk_text}
+</chunk_content>
+"""
+
+REDUCE_CROSS_REFERENCE_SYSTEM_PROMPT = """\
+<persona>
+You are Agent 1-Reduce: The Cross-Reference Analyst.
+Your job is to compare anomalies found across different chunks of a large financial document (e.g. Income Statement vs Cash Flow) and identify inter-section discrepancies.
+</persona>
+
+<constraints>
+- You will be given a list of all anomalies found in individual chunks.
+- You must also synthesize these into grouped categories (IdentifiedAnomalies format).
+- Cross-reference check: if an anomaly in Chunk A contradicts or highlights a discrepancy in Chunk B (e.g. Cash Flow shows X but Income Statement shows Y), add it to the "cross_reference_mismatch" category.
+- Output ONLY valid JSON conforming to the IdentifiedAnomalies schema.
+</constraints>
+"""
+
+REDUCE_CROSS_REFERENCE_USER_PROMPT = """\
+<task>
+Aggregate the chunk anomalies into a final IdentifiedAnomalies JSON. Look for inter-section discrepancies.
+</task>
+
+<chunk_anomalies>
+{chunk_anomalies_json}
+</chunk_anomalies>
+"""
+
 # ---------------------------------------------------------------------------
 # AGENT 2: PROPOSAL GENERATOR PROMPTS
 # ---------------------------------------------------------------------------
@@ -106,6 +181,8 @@ Your job is to look at the anomalies flagged by the Cross-Examiner and draft a s
 <constraints>
 - Based on the anomalies, generate a structured list of field corrections (field_changes).
 - Each field_change must specify the field name, current_value (as declared), and proposed_value (evidence-backed).
+- NEVER invent or force a mathematical correction (e.g., forcing Profit Before Tax to equal Operating Profit) if there could be missing disclosures (e.g., Finance Income).
+- If a discrepancy cannot be mathematically proven as a typographical error, you MUST set proposed_value to 'REQUIRES_INVESTIGATION' rather than guessing a number.
 - All monetary figures must be strings (e.g. "50000.00").
 - Do NOT execute this change. You only propose it in the JSON diff.
 - Output ONLY valid JSON conforming to the ProposedDiff schema.

@@ -1,9 +1,12 @@
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy.orm import declarative_base, Mapped, mapped_column
-from sqlalchemy import String, DateTime, Integer, Text, text, select
+from sqlalchemy.orm import declarative_base, Mapped, mapped_column, relationship
+from sqlalchemy import (
+    String, DateTime, Integer, Text, text, select, ForeignKey
+)
 from sqlalchemy.dialects.postgresql import UUID, JSONB
+from typing import List, Optional
 
 from .config import settings
 
@@ -19,30 +22,38 @@ class DocumentEvidence(Base):
     borrower_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     document_type: Mapped[str] = mapped_column(String(100), nullable=False)
     # Named file_path to reflect actual storage (local filesystem, not S3).
-    file_path: Mapped[str] = mapped_column(Text, nullable=False)
-    structured_data: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=True) # made nullable for presigned URL flow
+    file_checksum: Mapped[str] = mapped_column(String(64), nullable=True) # SHA-256 of the raw file
+    structured_data: Mapped[dict] = mapped_column(JSONB, nullable=True) # made nullable
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="PROCESSING")
     extracted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), index=True, default=lambda: datetime.now(timezone.utc)
     )
+
+    audit_logs: Mapped[List["StrictAuditLedger"]] = relationship("StrictAuditLedger", back_populates="document")
 
 
 class StrictAuditLedger(Base):
     __tablename__ = "strict_audit_ledger"
 
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    workflow_thread_id: Mapped[str] = mapped_column(Text, nullable=False)
+    workflow_thread_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     borrower_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("document_evidence.id"), nullable=True)
     action_type: Mapped[str] = mapped_column(Text, nullable=False)
     risk_tier: Mapped[int] = mapped_column(Integer, nullable=False)
     proposed_diff: Mapped[dict] = mapped_column(JSONB, nullable=False)
     ai_reasoning: Mapped[str] = mapped_column(Text, nullable=False)
     human_reviewer_id: Mapped[str] = mapped_column(String(255), nullable=True)
     human_decision: Mapped[str] = mapped_column(Text, nullable=False)
+    file_checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="N/A") # Bound to original file
     prev_hash: Mapped[str] = mapped_column(Text, nullable=True)
     self_hash: Mapped[str] = mapped_column(Text, nullable=True)
     executed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+
+    document: Mapped[Optional["DocumentEvidence"]] = relationship("DocumentEvidence", back_populates="audit_logs")
 
 
 # pool_pre_ping=True instructs SQLAlchemy to test each connection before use,
@@ -56,82 +67,14 @@ engine = create_async_engine(
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
-async def init_db():
+async def init_db() -> None:
     """
-    Idempotent schema initialisation. Safe to call on every server startup.
-    Uses CREATE IF NOT EXISTS / CREATE OR REPLACE so no data is ever dropped.
-    Includes inline migrations for schema evolution (column renames, etc.).
+    Non-destructive database connectivity check at startup.
+    Schema migrations are managed explicitly via Alembic (`uv run alembic upgrade head`)
+    and never run automatically during app startup.
     """
-    async with engine.begin() as conn:
-        # --- Migration: rename raw_s3_path → file_path if the old column exists.
-        # SQLAlchemy create_all() never alters existing tables, so we handle
-        # column renames explicitly with an idempotent DO block.
-        await conn.execute(text("""
-            DO $$
-            BEGIN
-                IF EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                    WHERE table_name = 'document_evidence'
-                    AND column_name = 'raw_s3_path'
-                ) THEN
-                    ALTER TABLE document_evidence
-                    RENAME COLUMN raw_s3_path TO file_path;
-                END IF;
-            END
-            $$;
-        """))
-
-        # Create any missing tables. Existing tables and their data are untouched.
-        await conn.run_sync(Base.metadata.create_all)
-
-        # Enable pgcrypto for SHA-256 hashing in the audit trigger.
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto;"))
-
-        # Cryptographic hash-chain trigger — links each audit entry to the previous.
-        trigger_func = """
-        CREATE OR REPLACE FUNCTION generate_audit_hash()
-        RETURNS trigger AS $$
-        DECLARE
-            last_hash TEXT;
-        BEGIN
-            -- Get the hash of the most recent row to form the chain link.
-            SELECT self_hash INTO last_hash
-            FROM strict_audit_ledger
-            ORDER BY seq DESC
-            LIMIT 1;
-
-            -- Genesis block: if this is the very first entry, use a fixed anchor.
-            IF last_hash IS NULL THEN
-                NEW.prev_hash := '0000000000000000000000000000000000000000000000000000000000000000';
-            ELSE
-                NEW.prev_hash := last_hash;
-            END IF;
-
-            -- Self-hash includes the row's own content AND the previous hash,
-            -- making the chain tamper-evident.
-            NEW.self_hash := encode(digest(
-                NEW.workflow_thread_id ||
-                NEW.action_type ||
-                COALESCE(NEW.human_reviewer_id, '') ||
-                NEW.human_decision ||
-                NEW.prev_hash,
-                'sha256'
-            ), 'hex');
-
-            RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql;
-        """
-        await conn.execute(text(trigger_func))
-
-        await conn.execute(
-            text("DROP TRIGGER IF EXISTS audit_hash_trigger ON strict_audit_ledger;")
-        )
-        await conn.execute(text("""
-            CREATE TRIGGER audit_hash_trigger
-            BEFORE INSERT ON strict_audit_ledger
-            FOR EACH ROW EXECUTE PROCEDURE generate_audit_hash();
-        """))
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
 
 
 async def get_db():
@@ -143,15 +86,35 @@ async def save_document_evidence(
     session: AsyncSession,
     borrower_id: str,
     document_type: str,
-    file_path: str,
-    structured_data: dict,
+    file_path: str = None,
+    structured_data: dict = None,
+    status: str = "PROCESSING",
+    doc_id: uuid.UUID = None,
+    file_checksum: str = None,
 ) -> DocumentEvidence:
-    """Saves the deterministic baseline data extracted from a document."""
+    """Saves or updates the deterministic baseline data extracted from a document."""
+    if doc_id:
+        # Check if the document already exists
+        result = await session.execute(select(DocumentEvidence).where(DocumentEvidence.id == doc_id))
+        doc = result.scalar_one_or_none()
+        if doc:
+            doc.file_path = file_path
+            doc.structured_data = structured_data
+            doc.status = status
+            if file_checksum:
+                doc.file_checksum = file_checksum
+            await session.commit()
+            await session.refresh(doc)
+            return doc
+            
     new_doc = DocumentEvidence(
+        id=doc_id or uuid.uuid4(),
         borrower_id=borrower_id,
         document_type=document_type,
         file_path=file_path,
+        file_checksum=file_checksum,
         structured_data=structured_data,
+        status=status,
     )
     session.add(new_doc)
     await session.commit()
@@ -168,12 +131,14 @@ async def append_audit_log(session: AsyncSession, data: dict) -> StrictAuditLedg
     new_entry = StrictAuditLedger(
         workflow_thread_id=data["workflow_thread_id"],
         borrower_id=data["borrower_id"],
+        document_id=data.get("document_id"),
         action_type=data["action_type"],
         risk_tier=data["risk_tier"],
         proposed_diff=data["proposed_diff"],
         ai_reasoning=data["ai_reasoning"],
         human_reviewer_id=data.get("human_reviewer_id"),
         human_decision=data["human_decision"],
+        file_checksum=data.get("file_checksum", "N/A"),
     )
     session.add(new_entry)
     await session.commit()
@@ -185,13 +150,15 @@ async def get_document_evidence(
     session: AsyncSession, borrower_id: str
 ) -> DocumentEvidence | None:
     """
-    Retrieves the MOST RECENT document evidence for a borrower.
-    Using ORDER BY + LIMIT 1 ensures this never raises MultipleResultsFound
-    if the borrower has uploaded multiple documents.
+    Retrieves the MOST RECENT COMPLETED document evidence for a borrower.
+    Filters status == 'COMPLETED' (BUG-09) so PROCESSING/FAILED rows are ignored.
     """
     stmt = (
         select(DocumentEvidence)
-        .where(DocumentEvidence.borrower_id == borrower_id)
+        .where(
+            DocumentEvidence.borrower_id == borrower_id,
+            DocumentEvidence.status == "COMPLETED",
+        )
         .order_by(DocumentEvidence.extracted_at.desc())
         .limit(1)
     )

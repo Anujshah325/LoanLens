@@ -84,24 +84,25 @@ Total Revenue 5,00,000
 """
 
 
-def _make_mock_pdf(text: str):
-    """Returns a mock pypdf.PdfReader that yields the given text."""
-    mock_page = MagicMock()
-    mock_page.extract_text.return_value = text
-    mock_reader = MagicMock()
-    mock_reader.pages = [mock_page]
-    return mock_reader
-
-
 class TestParseFinancialEvidence:
-
     def _run(self, text: str, filename: str = "test_doc.pdf") -> dict:
         """
-        Helper: patches extract_text_from_pdf to return `text`, then
+        Helper: patches pdfplumber.open to return `text`, then
         calls parse_financial_evidence. Tests only the regex + derivation
         logic with zero file I/O.
         """
-        with patch("app.services.parser.extract_text_from_pdf", return_value=text):
+        mock_page = MagicMock()
+        mock_page.extract_text.return_value = text
+        mock_pdf = MagicMock()
+        mock_pdf.pages = [mock_page]
+        
+        mock_open = MagicMock()
+        mock_open.return_value.__enter__.return_value = mock_pdf
+        
+        mock_pdfplumber = MagicMock()
+        mock_pdfplumber.open = mock_open
+        
+        with patch("app.services.parser.pdfplumber", mock_pdfplumber):
             return parse_financial_evidence(filename)
 
     def test_returns_required_keys(self):

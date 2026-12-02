@@ -12,6 +12,7 @@ class FinancialEvidence(BaseModel):
     total_expenses: Optional[Decimal] = None
     net_income: Optional[Decimal] = None
     report_date: Optional[date] = None
+    file_checksum: Optional[str] = None
 
 
 # --- AGENT 1 OUTPUT SCHEMA ---
@@ -21,7 +22,10 @@ class AnomalyItem(BaseModel):
     transaction_ref: str = Field(description="Exact transaction ID or field name from the document (e.g. 'NEFT-RAJESH KUMAR-CAPITAL INTRO')")
     date: Optional[str] = Field(default=None, description="Transaction date as written in the document")
     amount: str = Field(description="Exact amount as a string (e.g. '5,00,000.00')")
-    flag: str = Field(description="One-line finding. Max 15 words.")
+    flag: str = Field(description="One-line finding. Max 15 words. MUST use neutral, objective language (e.g. 'High-risk indicator', NOT 'fraud').")
+    severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = Field(description="Severity of the anomaly based on financial/audit impact.")
+    confidence_score: float = Field(description="Confidence score between 0.0 and 1.0 (e.g. 0.95).")
+    possible_root_cause: str = Field(description="A concise hypothesis for why this anomaly occurred (e.g., 'Typographical error', 'Undisclosed related-party transaction', 'Missing evidence').")
 
 class IdentifiedAnomalies(BaseModel):
     """
@@ -30,9 +34,19 @@ class IdentifiedAnomalies(BaseModel):
     Values are lists of individual flagged transactions under that category.
     """
     anomalies_by_category: Dict[str, List[AnomalyItem]] = Field(
-        description="Grouped anomalies. Use snake_case category keys such as 'revenue_inflation', 'undeclared_debt', 'gst_mismatch'."
+        description="Grouped anomalies. Use snake_case category keys such as 'audit_opinions', 'missing_evidence', 'open_investigations', 'revenue_inflation', 'cross_reference_mismatch'."
     )
     total_anomalies: int = Field(description="Total count of all anomaly items across all categories.")
+
+class ChunkAnomalies(BaseModel):
+    """Anomalies found in a single chunk during the Map phase."""
+    chunk_index: int = Field(description="The index of the chunk analyzed.")
+    anomalies: List[AnomalyItem] = Field(description="List of anomalies found in this specific chunk.")
+
+class CrossReferenceAnomalies(BaseModel):
+    """Anomalies found by cross-referencing different sections."""
+    discrepancies: List[AnomalyItem] = Field(description="List of discrepancies found between different sections (e.g., Income Statement vs Cash Flow).")
+
 
 
 # --- AGENT 2 OUTPUT SCHEMA ---

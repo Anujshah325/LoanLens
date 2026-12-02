@@ -13,9 +13,16 @@ wheels/
 # Secrets — NEVER commit
 .env
 .env.*
+!.env.example
 
 # Uploaded financial documents (PII / sensitive data)
 uploads/
+
+# Local Celery / SQLite files
+*.sqlite
+
+# Synthetic data generator outputs
+synth/output/
 
 # MLflow tracking data (contains full document content in traces)
 mlflow.db
