@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED (legacy uses free-text `borrower_id`) | 1 (P1-04) | `app/api/routers/applications.py`, `app/services/application_service.py`, `app/repositories/applications_repo.py`, `app/domain/application.py` |
+| DONE | 1 (P1-04) | `app/api/routers/applications.py`, `app/services/application_service.py`, `app/repositories/applications_repo.py`, `app/domain/models.py` |
 
 ## 1. Purpose
 Represent one loan request with the borrower's **declared figures** and the selected **policy profile**, and own the application **lifecycle state machine**. Declared figures are the baseline that everything else is checked against.
@@ -86,6 +86,19 @@ Rate limit `RATE_LIMIT_CREATE_APPLICATION` (default 30/minute).
 - Validation: PAN/GSTIN formats, PAN-GSTIN consistency, money as strings, negative values, ranges vs profile.
 - Every allowed and forbidden transition (parametrised); concurrency test for `FOR UPDATE` (two transitions) with a real Postgres when available.
 - Read model contents; list sorting; INTAKE sees only own applications.
+
+## 7a. Implementation notes (P1-04 + review)
+- Verified on real Postgres 15 (20 end-to-end checks):
+  - create, plus the 409/422/403 errors;
+  - INTAKE visibility (404 for other users' applications, in GET and in the list);
+  - PATCH rules;
+  - IN_REVIEW order (tier desc, oldest first) across cursor pages, with the latest run's tier winning over an older superseded run;
+  - the `min_tier` filter;
+  - concurrent decisions: `FOR UPDATE` lets exactly one win, and the other gets `ERR_INVALID_STATE`.
+- **PATCH is audited** (`APPLICATION_UPDATED`, D-036). Changed fields are recorded old → new in the same transaction; a no-op patch writes nothing.
+- A unique-violation is mapped to `ERR_DUPLICATE_EXTERNAL_REF` **only** when it names `uq_loan_applications_external_ref`. Any other integrity error surfaces as `ERR_INTERNAL`.
+- **Not wired yet:** `_emit_status_webhook` exists but is not called. It must run **after commit** via a Celery task (M13 §4.4), never inside `transition()` while the row lock is held. Wire it in P1-11/P1-12.
+- `POST /applications/{id}/retry` (reworked in P1-05, D-037) uses the newest submission that isn't an open upload. A FAILED one is reset to RECEIVED and re-ingested (`loanlens.ingestion.process_submission`); a PROCESSED one only re-sends `loanlens.workflow.run_analysis`.
 
 ## 8. Dependencies
 M01, M02, M11 (profile lookup), M14 (audit), M13 (webhook helper).

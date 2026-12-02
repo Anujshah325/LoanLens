@@ -45,6 +45,8 @@ from app.services.reviewer_service import bootstrap_admin_if_needed
 from app.engine.policy import PolicyValidationError
 from app.services.policy_service import load_profiles_from_dir, sync_profiles
 from app.api.routers.policies import router as policies_router
+from app.api.routers.applications import router as applications_router
+from app.api.routers.submissions import router as submissions_router
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.memory import MemorySaver
 from app.services.workflow import initialize_graph
@@ -166,7 +168,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["X-API-Key", "X-Request-ID", "Content-Type"],
     expose_headers=["X-Request-ID"],
 )
@@ -175,6 +177,8 @@ app.include_router(router, prefix="/api/v1")
 app.include_router(audit_v2_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
+app.include_router(applications_router, prefix="/api/v1")
+app.include_router(submissions_router, prefix="/api/v1")
 
 
 @app.get("/health")

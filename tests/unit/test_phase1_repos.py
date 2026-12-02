@@ -130,10 +130,11 @@ async def test_applications_repo_crud():
         updated_at=now,
     )
     db = _mock_db(scalar=app_row, scalars_list=[app_row])
+    db.execute.return_value.all.return_value = [(app_row, None)]
     assert await insert_application(db, app_row) is app_row
     assert await get_application_by_id(db, app_row.id) is app_row
     assert await get_application_by_external_ref(db, "LOS-1") is app_row
-    assert await list_applications(db, status="DRAFT", limit=10) == [app_row]
+    assert await list_applications(db, status="DRAFT", limit=10) == [(app_row, None)]
 
 
 @pytest.mark.asyncio

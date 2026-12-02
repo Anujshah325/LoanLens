@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED (legacy keyword chunking in `parser.py` is unrelated) | 1 (P1-06; vision P1-15) | `app/splitter/{page_text.py, vision.py, rules.py, llm_fallback.py, grouping.py, verify.py, manifest.py}`, `app/prompts/{splitter.py, vision.py}` |
+| DONE for PDF text (P1-06); vision in P1-15 | 1 (P1-06; vision P1-15) | `app/splitter/{types.py, page_text.py, rules.py, llm_fallback.py, grouping.py, verify.py, split.py}` (manifest built in `split.py`; `vision.py` in P1-15), `app/prompts/splitter.py`, `app/services/document_pipeline.py` (persistence) |
 
 ## 1. Purpose
 Turn a submission's files (D-031) into a **manifest of typed documents with page ranges**: read every page's text (PDF text layer, or **LLM vision transcription** for images and scanned pages — D-032), **split** unlabelled files into documents, and **verify** labelled files are what the uploader said. Every later citation points to a real page.
@@ -113,6 +113,32 @@ Pure except for reading files and the optional LLM/vision clients; persistence i
 - Verification tests: label agrees; label wrong for the whole file; labelled file containing an extra document; duplicate files; continuation pages (unclear) don't cause false mismatches.
 - Vision (P1-15): stubbed vision client returning a transcription → same classification/extraction path; vision failure → `NONE` + finding; cache reuse on re-run; prompt contains the "transcribe verbatim, never calculate" contract.
 - On the M16 synthetic set: page classification accuracy >= 97% (SC-2), measured by M15. Tests use a deterministic LLM stub.
+
+## 7a. Implementation notes (P1-06)
+- **Verified:**
+  - 35 unit tests (`tests/unit/test_splitter.py`): every type's signals, grouping, verification, LLM validation, manifest, the page reader on real PDFs, and accuracy on generated cases.
+  - 4 real-Postgres tests (`tests/integration/test_splitter_postgres.py`).
+  - 4 deliberate code breaks, each caught by the tests: smoothing off, labels trusted blindly, stale rows kept, duplicate detection off.
+  - The 21-check API run passes with the real pipeline.
+- **Accuracy on 50 synthetic cases (538 pages, held-out layout included):**
+  - rules only: 95.5%. Every bank and application-form page is right; the 24 cover-letter pages become UNKNOWN instead of OTHER.
+  - rules + a deterministic LLM stub: 100%, with an exact document split in 50/50 cases.
+  - **Not yet measured with a real LLM** (SC-2 is formally measured in P1-13 with a paid model).
+- **Interface as built:** `read_pages(files)` (vision parameters arrive in P1-15) and `split_and_verify(files, pages, *, llm, required_documents)`. `LocalSubmissionFile` now lives in `app/splitter/types.py`.
+- **Page text:** `extract_text(layout=True)` is stored as `page_text`; classification uses a whitespace-normalised copy. Pages without a text layer (and image files, until P1-15) get `text_method=NONE`, `UNKNOWN`, `signals.reason="image_only"`, and are listed in `manifest.image_only_page_numbers`.
+- **Labelled files:**
+  - pages that only agree with the label get `method=DECLARED`, `confidence=0.800`, and the detected alternative in `signals`;
+  - unreadable pages keep `UNKNOWN`;
+  - document confidence = minimum over pages that have a type (D-041).
+- **Mismatch kind** is stored in `documents.extraction_summary.mismatch` and in the manifest entries: `WHOLE_FILE` (M09 HIGH) or `EXTRA_DOCUMENT` (MEDIUM).
+- **Duplicate files** (same checksum): pages are persisted as `UNKNOWN` with no document and `signals.reason="duplicate_file"`, and the file is listed in `manifest.duplicate_files` (D-042).
+- **Manifest** = §4.5 plus `duplicate_files`, and per entry `file_id`, `declared_doc_type`, `type_verified`, `mismatch`. It is stored in the `SUBMISSION_PROCESSED` audit payload (JSON-safe; Decimals as strings).
+- **Persistence (D-040):**
+  - document ids = uuid5(file_id, page_start), page ids = uuid5(submission_id, page_number);
+  - upserts; then pages/documents an earlier run of the same in-progress submission produced but this run did not are deleted;
+  - the writes are not committed by the pipeline. A superseded run or `ERR_NO_READABLE_TEXT` rolls them back.
+- **Extraction:** registry `app/extractors.EXTRACTORS` is empty, so every document is `SKIPPED` (`no_extractor_yet` or `not_extractable` for UNKNOWN/OTHER). P1-07 registers the bank extractor.
+- **LLM:** `get_llm("splitter")`. Mock mode or a misconfigured LLM → `None` → unclear pages stay `UNKNOWN` (`llm_unavailable`). The prompt is `app/prompts/splitter.py` `v1.0.0`.
 
 ## 8. Dependencies
 M01 (settings), LLM factory (M12/M01), M11 (required documents), M16 (fixtures).

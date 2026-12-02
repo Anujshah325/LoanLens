@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED | 1 (P1-08) | `app/services/classifier.py`, `app/prompts/classifier.py`, `app/domain/enums.py::TxnCategory` |
+| DONE (P1-08; real-LLM accuracy still to measure in P1-13) | 1 (P1-08) | `app/services/classifier.py`, `app/prompts/classifier.py`, `app/domain/enums.py::TxnCategory` |
 
 ## 1. Purpose
 Label every bank transaction with **what it is** (operating revenue, owner capital, EMI, …) so the financial engine (M08) can compute verified revenue and obligations. This is the main place the AI adds value — and it only ever outputs a **label from a fixed list** plus a confidence.
@@ -90,6 +90,23 @@ Writes `transaction_classifications` rows (idempotent upsert on (run, transactio
 - LLM stub returning: perfect labels; missing ids; wrong-direction labels; low confidence; exception → assert stored results and stats.
 - Amount bands boundaries.
 - Evaluation (M15) with a real LLM on the synthetic set: accuracy >= 95% (SC-4), per-label confusion matrix in the report.
+
+## 7a. Implementation notes (P1-08)
+- **Verified:**
+  - 38 unit tests (`tests/unit/test_classifier.py`) and 1 real-Postgres test (`tests/integration/test_classifier_postgres.py`);
+  - 6 deliberate code breaks, each caught: direction check off, minimum confidence off, tax/charge guard off, masking off, missing ids accepted, fuzzy match loosened.
+- **Rule precision:** on 40 synthetic cases (5,677 extracted transactions) the rule pass labelled 140 (bounce + cash), **all correct**. The synthetic set has no interest, tax, self-transfer or bank-charge rows; those rules are covered by unit snippets. **SC-4 (≥ 95% with a real LLM) is not measured yet** — it needs a paid provider (P1-13).
+- **Deviations from §4.1 (D-047):**
+  - rule 4 (tax) skips narrations that match the bank-charge patterns. Otherwise "GST ON CHG" / "CHARGES INCL GST" would count as tax payments;
+  - a self-cheque debit ("CHQ PAID TO SELF", "SELF CHQ") is a `CASH_WITHDRAWAL` (label table), checked before rule 5;
+  - own names for rule 5 = business name + statement account holders; company suffixes (PVT, LTD, CO, &) are ignored in the comparison. The applicant's name is context only, because money from the owner personally is `OWNER_CAPITAL`.
+- **LLM input:** short ids `t1..tN` per batch; amount band (lower bound inclusive: 10,000.00 → `10K-1L`, 25,00,000.00 → `>25L`); narration and counterparty with every run of ≥ 6 digits masked (no account numbers), max 200 characters; no balances. The context (`build_classifier_inputs`) sits outside the untrusted tag.
+- **Validation:**
+  - unknown label, unparseable or out-of-range confidence, wrong direction, missing id → `UNCLASSIFIED`, counted in `invalid_llm_items`;
+  - unknown or repeated ids are ignored and counted;
+  - confidence below `CLASSIFIER_MIN_CONFIDENCE` → `UNCLASSIFIED` with confidence 0, counted in `low_confidence`; the suggestion goes to the debug log only;
+  - LLM missing or failed → batch `UNCLASSIFIED`, method `NONE`, `batches_failed`.
+- **Persistence:** `classify_transactions(db, run_id, submission_id, *, llm, context, own_names)` upserts on (run, transaction) with deterministic ids and does not commit. `prompt_version` is set only for LLM rows; RULE rows have confidence 0.990. It returns `ClassificationStats` (total, by_method, unclassified, invalid_llm_items, low_confidence, batches_failed, inconsistent_counterparties, prompt_version). **P1-11 must store these stats** (no column exists; for example in the ANALYSIS_COMPLETED audit payload or `prompt_versions`).
 
 ## 8. Dependencies
 M06 (transactions, tags), LLM factory, M12 (called as a workflow node), M15 (evaluation).

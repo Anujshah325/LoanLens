@@ -8,6 +8,7 @@ and `transaction_classifications` (M07).
 import uuid
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -20,9 +21,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    delete,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -163,3 +166,25 @@ async def list_classifications_for_run(
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def replace_document_transactions(
+    db: AsyncSession, document_id: uuid.UUID, rows: list[dict[str, Any]]
+) -> None:
+    """Idempotent write of one document's rows: upsert on (document_id, row_index), then drop
+    rows beyond the new count (left by an earlier run of the same in-progress submission)."""
+    for start in range(0, len(rows), 500):
+        chunk = rows[start : start + 500]
+        stmt = pg_insert(BankTransaction).values(chunk)
+        updatable = {
+            c: stmt.excluded[c] for c in chunk[0] if c not in ("id", "document_id", "row_index")
+        }
+        await db.execute(
+            stmt.on_conflict_do_update(constraint="uq_bank_transactions_doc_row", set_=updatable)
+        )
+    await db.execute(
+        delete(BankTransaction).where(
+            BankTransaction.document_id == document_id,
+            BankTransaction.row_index > len(rows),
+        )
+    )

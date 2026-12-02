@@ -64,14 +64,14 @@ A submission is a set of files (D-031). Two ways to fill it, which can be mixed:
 ```json
 { "carry_forward_from_submission_id": "uuid | null" }
 ```
-Creates a new version in `PENDING_UPLOAD`. With `carry_forward_from_submission_id`, all valid files of that earlier submission are copied in by reference (no re-upload) — used when the borrower adds or replaces one document. Response: `{ "submission_id", "version_no", "files": [ …carried files… ] }`.
+Creates a new version in `PENDING_UPLOAD`. With `carry_forward_from_submission_id`, all valid files of that earlier submission are copied in by reference (no re-upload) — used when the borrower adds or replaces one document. The body is optional. Response: the submission view (same shape as `GET …/submissions/{submission_id}`: `id`, `version_no`, `status`, `carried_forward_from`, `file_count`, …, `files: [ …carried files… ]`).
 Allowed when application is `DRAFT`, `SUBMITTED`, `PROCESSING`, `IN_REVIEW`, `FAILED`. Terminal states → `ERR_APPLICATION_IMMUTABLE` (409). Only one open (`PENDING_UPLOAD`) submission per application → else `ERR_INVALID_STATE`.
 
 **Step 2 — add files. POST `/applications/{application_id}/submissions/{submission_id}/files/presigned-url`** → `201` (repeat per file)
 ```json
 { "original_filename": "hdfc_apr_sep.pdf", "content_type": "application/pdf", "declared_doc_type": "BANK_STATEMENT" }
 ```
-`content_type` ∈ {`application/pdf`, `image/jpeg`, `image/png`}; `declared_doc_type` optional (omit for a combined PDF). Response:
+`content_type` ∈ {`application/pdf`, `image/jpeg`, `image/png`} (**images accepted from P1-15**; until then `ERR_UNSUPPORTED_FILE_TYPE`); `declared_doc_type` optional (omit for a combined PDF; `UNKNOWN` is rejected). Response:
 ```json
 { "file_id": "uuid", "file_index": 3, "upload": { "url": "...", "fields": { "...": "..." } }, "expires_in_seconds": 3600, "max_bytes": 26214400 }
 ```

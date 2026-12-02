@@ -227,3 +227,20 @@ async def list_findings_for_run(
     stmt = stmt.order_by(Finding.created_at.asc())
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def list_active_runs_for_application(
+    db: AsyncSession, application_id: uuid.UUID
+) -> list[AnalysisRun]:
+    """RUNNING / AWAITING_DECISION runs of an application (at most one), locked."""
+    stmt = (
+        select(AnalysisRun)
+        .where(
+            AnalysisRun.application_id == application_id,
+            AnalysisRun.status.in_(("RUNNING", "AWAITING_DECISION")),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())

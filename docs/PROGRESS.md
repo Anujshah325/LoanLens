@@ -8,13 +8,101 @@
 | Item | Value |
 |---|---|
 | Current phase | **Phase 1 — Core Value** (in progress) |
-| **NEXT task** | **P1-04** Applications API ([ROADMAP.md](ROADMAP.md#p1-04-applications-api-m--m03)) |
-| Then | P1-05 → P1-06 → P1-07 → P1-08 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
-| Verified baseline | `uv run pytest` → **308 passed, 2 skipped, 1 warning** (2026-12-01, after P1-03). The 2 skips are the real-Postgres tests (`tests/integration/test_audit_postgres.py`, `test_policy_sync_postgres.py`), which run only when `TEST_DATABASE_URL` is set. It **passes** against a Postgres 15 container (see below). |
-| Last updated | 2026-12-01 — P1-03 completed (Claude) |
+| **NEXT task** | **P1-09** Financial engine — bank metrics — M08 ([ROADMAP.md](ROADMAP.md#p1-09-financial-engine--bank-metrics-m--m08)) |
+| Then | P1-10 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
+| Verified baseline | `uv run pytest` → **555 passed, 23 skipped, 1 warning** (2026-12-02, after P1-08). The 23 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_classifier_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **578 passed**. |
+| Last updated | 2026-12-02 — P1-08 implemented and verified (Claude) |
 
 ## In progress / handoff notes
+
+**P1-08 handoff notes (2026-12-02, Claude):**
+- Built: `app/services/classifier.py` (rules, amount bands, masked LLM batches, validation, consistency count, `build_classifier_inputs`, `classify_transactions`) and `app/prompts/classifier.py` (label table, 10 synthetic few-shot examples). Details in M07 §7a.
+- Verified:
+  - 38 unit tests and 1 Postgres test;
+  - 6 deliberate code breaks, each caught;
+  - rule precision 140/140 on 40 synthetic cases;
+  - `alembic check` shows no drift.
+- **Not verified:** accuracy with a real LLM (SC-4 ≥ 95%). It needs a paid provider key — run it in P1-13 (M15) and ask the user before spending.
+- **Spec errors found and fixed (D-047):**
+  1. The tax rule would have turned GST-on-bank-charge lines into tax payments.
+  2. Self cheques would have become self transfers instead of cash withdrawals.
+- Privacy: account numbers inside narrations are now masked before reaching the LLM.
+- **For P1-09 (M08):** read categories from `transaction_classifications` for the run, joined to `bank_transactions`. `UNCLASSIFIED` is never revenue (D-030).
+- **For P1-11:**
+  - call `build_classifier_inputs` then `classify_transactions(db, run_id, submission_id, llm=get_llm("classifier"), ...)`;
+  - persist the returned stats;
+  - M09 needs `unclassified/total` for `FND_SYS_CLASSIFIER_DEGRADED`.
 _Nothing half-done._
+
+**P1-07 handoff notes (2026-12-02, Claude):**
+- Built: the bank statement extractor (`app/extractors/`), the column-mapper prompt, and extraction + transaction persistence in `document_pipeline.py`. Details in M06 §11a.
+- Verified:
+  - 8,427/8,427 rows exact on 60 combined-PDF cases across all 6 layouts and personas, with 100% passing the balance check;
+  - 87 unit and 5 Postgres tests;
+  - 6 deliberate code breaks, each caught;
+  - the 21-check API run passes; `alembic check` shows no drift.
+- **Errors found and fixed during P1-07:**
+  1. **Wrong column for right-aligned amounts** under left-aligned headers (layout L2: every deposit landed in the balance cell, 146 rows lost). The column-assignment rule was rewritten.
+  2. **The LLM column mapper could never run** for fully unknown headers, because header detection needed known names. Added a structural header fallback (D-046).
+  3. **Extraction ~8× slower than necessary:** `extract_tables()` ran first on every page and pages were parsed twice. Now the word reader goes first and words are shared from M05: 9.3 s → 1.1 s per case (D-043).
+  4. **A statement duplicated in two files was stored as "EXTRACTED, 0 rows, ratio 1.0"**, and the pipeline also kept the status from before de-duplication. Both are fixed; the duplicate is now SKIPPED (D-044).
+  5. **Per-row issues could balloon** `extraction_summary`; they are now capped (D-045).
+- **For P1-08:** classify `bank_transactions` per analysis run. `rule_tags` and `counterparty_key` are already on every row (M07 rule pass). Rows are in chronological `row_index` order per document.
+- **For P1-10:** extraction issues are in `documents.extraction_summary.issues`; status PARTIAL/FAILED/SKIPPED (`reason`) are in `documents.extraction_status`.
+_Nothing half-done._
+
+**P1-06 handoff notes (2026-12-02, Claude):**
+- Built:
+  - `app/splitter/` (page text, rules, LLM fallback, smoothing, grouping, verification, duplicates, manifest);
+  - `app/prompts/splitter.py`;
+  - `app/services/document_pipeline.py` (now the default ingestion pipeline);
+  - the empty extractor registry `app/extractors`.
+  Details in M05 §7a.
+- Verified:
+  - 35 unit tests and 4 real-Postgres tests;
+  - 4 deliberate code breaks, each caught;
+  - the P1-05 tests still pass with the real pipeline;
+  - the 21-check API run passes; `alembic check` shows no drift (no schema change).
+- Accuracy on 50 synthetic cases: rules only 95.5% (the only misses are cover letters → UNKNOWN instead of OTHER); with an LLM stub 100%, exact document split 50/50. **A real-LLM measurement is still open** (P1-13).
+- **For P1-07:**
+  - register the bank extractor in `app/extractors.EXTRACTORS[BANK_STATEMENT]`;
+  - run it in `document_pipeline._extraction_status`/`persist_split`, i.e. replace the PENDING branch. Extractors get each document's pages (`submission_pages.page_text`, layout text) and the local PDF path, which is valid only during the pipeline call;
+  - write rows in the same session (not committed) with upserts.
+- **For P1-10 (M09):**
+  - mismatch kind is in `documents.extraction_summary.mismatch` (`WHOLE_FILE` → HIGH, `EXTRA_DOCUMENT` → MEDIUM);
+  - duplicates are in `manifest.duplicate_files`; image-only pages in `manifest.image_only_page_numbers`; missing documents in `manifest.missing_required_documents`.
+- D-041 (DECLARED page confidence 0.800) is a default — confirm with the user.
+_Nothing half-done._
+
+**P1-05 handoff notes (2026-12-02, Claude):**
+- Built: submission intake API (6 endpoints), `submission_service`, `ingestion_service`, and the Celery task `loanlens.ingestion.process_submission` (`app/tasks/ingestion.py`). Details in M04 §7a.
+- Verified:
+  - real Postgres: 10 integration tests (combined / one-by-one / mixed, carry-forward, supersede incl. active run, idempotent re-run, every failure path, retry, local upload, concurrent opens) and 21/21 HTTP checks;
+  - the task wrapper runs in-process;
+  - `alembic check` shows no drift (no schema change in P1-05).
+- **For P1-06:** implement `DocumentPipeline` (`app/services/ingestion_service.py`) and pass it into `ingest_submission(pipeline=...)` from the task. It receives `LocalSubmissionFile`s (temp paths are valid only during the call) and a session: persist `submission_pages`/`documents` there **without committing**. Return `readable_pages` so `ERR_NO_READABLE_TEXT` works. Use upserts on the unique keys, because re-runs happen.
+- **For P1-11:** register `loanlens.workflow.run_analysis` (`app/core/task_names.ANALYSIS_TASK`). Ingestion already enqueues it, and the worker currently drops the message as unregistered.
+- Fixed along the way:
+  - **D-037 (retry):** retry used to do nothing for a FAILED submission and could pick an open upload;
+  - **D-038 (`populate_existing` on locking reads):** a locked re-read could keep stale status;
+  - the P1-04 integration test `test_in_review_list_orders_tier_desc_then_oldest_first` inserted `analysis_runs` without the NOT NULL `submission_id`. It had never run (skipped without a DB) and is now fixed.
+- Not verified: the presigned POST against real MinIO/S3 (image unavailable here). Do one manual upload with docker-compose MinIO.
+- D-039 (supersede every older version; deleting a file removes its row) is a default — confirm with the user.
+_Nothing half-done._
+
+**Review of P1-04 (2026-12-02, Claude):**
+- Verified on real Postgres 15: **20/20 end-to-end checks pass**. Details are in M03 §7a; highlights are the concurrent-decision race (exactly one winner) and IN_REVIEW ordering across cursor pages.
+- Fixed:
+  1. **PATCH was not audited** (R-14). Added `APPLICATION_UPDATED` (old → new per changed field, none for a no-op) with migration `20261202_0900` (D-036). Downgrading is refused once such events exist (by design).
+  2. **Any IntegrityError was reported as `ERR_DUPLICATE_EXTERNAL_REF`.** It is now mapped only for the external_ref constraint; other errors are 500. The mocked test was updated to a realistic Postgres message, and a test was added for the non-duplicate case.
+- **Follow-ups (not bugs yet):**
+  - wire `_emit_status_webhook` after commit via Celery in P1-11/P1-12 (M13 §4.4);
+  - retry enqueues a task that P1-05 implements.
+_Nothing half-done._
+
+**P1-04 handoff notes (2026-12-02):**
+- For P1-05: call `application_service.transition(db, application_id, to, actor=..., reason=...)` for every `LoanApplication` status change (do not mutate `app.status` directly) and keep `enqueue_submission_processing(submission_id)` pointing at the Celery ingestion task (`"loanlens.ingestion.process_submission"`).
+- Real-Postgres integration tests (`test_applications_postgres.py`, `test_audit_postgres.py`, `test_policy_sync_postgres.py`) were skipped in this offline run because `TEST_DATABASE_URL` was not set; run them when a Postgres container is available.
 
 **P1-03 handoff notes (2026-12-01, Claude):**
 - Verified beyond unit tests:
@@ -106,7 +194,7 @@ Things the next agent should know:
 ## Open questions for the user
 | # | Question | Needed before | Recommendation |
 |---|---|---|---|
-| Q-1 | Confirm D-014: a new submission (e.g. adding a missing document via carry-forward) while `IN_REVIEW` replaces the current analysis; decided applications are immutable. (User answered with the upload-mode design, D-031; this rule itself is not yet explicitly confirmed.) | P1-05 | Accept |
+| Q-1 | Confirm D-014: a new submission (e.g. adding a missing document via carry-forward) while `IN_REVIEW` replaces the current analysis; decided applications are immutable. (User answered with the upload-mode design, D-031; this rule itself is not yet explicitly confirmed.) **Implemented this way in P1-05**, together with D-039. | P1-11 | Accept |
 | Q-2 | Confirm D-024: roles ADMIN / UNDERWRITER / INTAKE; the creator of an application cannot decide it. | P0-03 | Accepted ("Proceed" 2026-12-01) |
 | Q-3 | Confirm D-012 reading: every application (even tier 1) goes to a human. | P0-05 | Accepted ("Proceed" / next steps 2026-12-01; mandatory human_gate enforced in P0-05) |
 | Q-4 | Commit the existing uncommitted work before Phase 0 starts? | P0-01 | Resolved — user chose to proceed directly on existing working tree (2026-12-01) |
@@ -115,6 +203,43 @@ Things the next agent should know:
 ## Done
 | Date | Task | Summary |
 |---|---|---|
+| 2026-12-02 | P1-08 | Transaction classifier (M07):
+- rule table (bounce, interest, cash, self cheque, tax with bank-charge guard, self transfer via fuzzy own-name match, bank charges);
+- LLM pass in batches with short ids, amount bands, masked narrations, fixed labels, direction/confidence/id validation, failure → UNCLASSIFIED/NONE;
+- consistency count;
+- idempotent per-run upsert of `transaction_classifications`;
+- settings `CLASSIFIER_*`;
+- tests: `tests/unit/test_classifier.py` (38), `tests/integration/test_classifier_postgres.py` (1). |
+| 2026-12-02 | P1-07 | Bank statement extractor (M06):
+- `app/extractors/common.py`: `parse_amount`, `parse_date`, `mask_account`, issue model;
+- `bank_tables.py`: synonym column mapping, structural header fallback, word-position and ruled readers;
+- `bank_statement.py`: metadata, row assembly, direction parsing, newest-first, running-balance check with swap detection, status by profile thresholds, counterparty key, rule tags, issue capping, overlap de-dup;
+- `app/prompts/column_mapper.py` (digits masked);
+- `document_pipeline.py`: extraction, crash isolation, idempotent `bank_transactions` upserts, stale-row cleanup;
+- tests: `tests/unit/test_bank_extractor.py` (87), `tests/integration/test_bank_extraction_postgres.py` (5). |
+| 2026-12-02 | P1-06 | Document splitter & verifier (M05):
+- `app/splitter/rules.py`: M05 §4.2 signal table, deterministic score/confidence;
+- `llm_fallback.py`: batched, truncated, validated; failure → UNKNOWN;
+- `grouping.py`: context smoothing, per-file runs with account/period/AY/FY boundary keys, deterministic document ids;
+- `verify.py`: labelled-file verification (agree / WHOLE_FILE / EXTRA_DOCUMENT);
+- `split.py`: duplicates + manifest + completeness against the profile's `required_documents`;
+- `page_text.py`: pdfplumber layout text, image-only detection;
+- `app/services/document_pipeline.py`: idempotent upserts of `submission_pages`/`documents` + extraction status, wired as the ingestion default;
+- settings `SPLITTER_*`;
+- tests: `tests/unit/test_splitter.py` (35), `tests/integration/test_splitter_postgres.py` (4). |
+| 2026-12-02 | P1-05 | Submission intake + ingestion skeleton (M04):
+- `app/api/routers/submissions.py`: open (carry-forward), presigned file, dev multipart upload, delete file, complete, list, get;
+- `app/services/submission_service.py`: one open submission per application under an application row lock; PDF only until P1-15; file limit; HEAD checks before locking; supersede older versions + active run with audit; application transitions; enqueue;
+- `app/services/ingestion_service.py` + `app/tasks/ingestion.py`: per-file validation codes, checksums, page numbering, set checksum, `SUBMISSION_RECEIVED`/`PROCESSED`/`FAILED`, stub document pipeline, analysis enqueue, retries then `mark_failed`, temp cleanup;
+- `app/core/storage.py`: `generate_presigned_upload`, `head_object`, `put_object`, `download_to`. `app/core/config.py`: M04 settings + upload/complete/read rate limits;
+- `retry_application` reworked (D-037); `populate_existing` on locking reads (D-038);
+- tests: `tests/unit/test_submissions.py` (18), `tests/integration/test_submissions_postgres.py` (10), and the retry tests in `test_applications.py` updated (+1). |
+| 2026-12-02 | P1-04 | Applications API (M03):
+- `app/domain/models.py`: added `LoanApplicationPatch`, `SubmissionSummary`, `AnalysisRunSummary`, `DecisionSummary`, and `ApplicationView` (Decimal money/ratio strings);
+- `app/repositories/applications_repo.py`: added `get_application_by_id_for_update` (`SELECT ... FOR UPDATE`), `list_applications` (with latest `AnalysisRun.risk_tier` join via `DISTINCT ON`, `min_tier`, `IN_REVIEW` sort by `risk_tier DESC, created_at ASC`, keyset cursor pagination), and batch summary queries (`get_latest_submissions_for_apps`, `get_latest_runs_for_apps`, `get_decisions_for_apps`);
+- `app/services/application_service.py`: implemented `ALLOWED_TRANSITIONS` + `transition()`, `create_application()` (validates `policy_service.get_active_profile(db, key)` `ticket_size`/`tenure_months` raising `TicketOutOfRangeError`, duplicate `external_ref` -> `409`, emits `APPLICATION_CREATED`), `get_application_view()`, `list_applications_view()` (`INTAKE` scoped to own), `patch_application()` (`DRAFT` only + PAN/GSTIN cross-check + policy bounds), `retry_application()` (`FAILED` -> `PROCESSING` + re-enqueue), and signed webhook helper `_emit_status_webhook()`;
+- `app/api/routers/applications.py` + `app/main.py`: mounted `/api/v1/applications` endpoints (`POST`, `GET`, `GET /{id}`, `PATCH /{id}`, `POST /{id}/retry`), allowed `PATCH` in CORS, added `WEBHOOK_URL`, `WEBHOOK_SECRET`, and `RATE_LIMIT_CREATE_APPLICATION` to `app/core/config.py`;
+- tests: `tests/unit/test_applications.py` (67 passed), `tests/integration/test_applications_postgres.py` (2, requires `TEST_DATABASE_URL`). |
 | 2026-12-01 | P1-03 | Policy engine (M11):
 - `app/engine/catalogue.py`: M08 metric keys and M09 finding codes;
 - `app/engine/policy.py`: strict profile schema (unknown keys, floats and inverted ranges rejected), declarative conditions (metric/finding forms, all/any, depth ≤ 3, no eval), and `evaluate_tier` (overrides, severity→tier, rule floors, SYSTEM floor 3, ordered reasons, `not_evaluable_metrics`);

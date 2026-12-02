@@ -21,7 +21,14 @@ Still legacy: identity of the borrower is a free-text `borrower_id`. There is no
 | File | Role today | Target module |
 |---|---|---|
 | `app/main.py` | App, lifespan, middleware, `/health`, `/ready`. Lifespan order: cleanup → S3 check → `init_db` (connectivity `SELECT 1` only) → admin bootstrap (separate step, logs an explicit error if it fails) → shared checkpointer in `app.state.checkpointer`. `MemorySaver` fallback only in `dev`/`test`; otherwise startup fails. | M01 |
-| `app/worker.py` | Celery app; `process_document_task` (legacy ingestion); `loanlens.workflow.run_legacy` = `run_workflow_task` (runs the graph with a per-worker-process checkpointer) | M04/M12 |
+| `app/worker.py` | Celery app (`include=["app.tasks.ingestion"]`); `process_document_task` (legacy ingestion); `loanlens.workflow.run_legacy` = `run_workflow_task` (runs the graph with a per-worker-process checkpointer) | M04/M12 |
+| `app/tasks/ingestion.py`, `app/services/ingestion_service.py` | `loanlens.ingestion.process_submission`: download → validate each file (magic bytes, size, encrypted, page count) → checksum → page numbering → `set_checksum` → audit `SUBMISSION_RECEIVED` → document pipeline (M05 split/verify, M06 bank extraction, persistence) → `PROCESSED` + `SUBMISSION_PROCESSED` → enqueue `loanlens.workflow.run_analysis` (not registered until P1-11). Retries 30 s / 2 min / 5 min, then `FAILED` | M04 |
+| `app/services/submission_service.py`, `app/api/routers/submissions.py`, `app/repositories/submissions_repo.py` | Submission intake: open (carry-forward), presigned file, dev upload, unlink file, complete (HEAD checks, supersede older versions and active run, move application), reads | M04 |
+| `app/core/task_names.py` | Celery task names shared by API and worker | M04/M12 |
+| `app/splitter/*`, `app/prompts/splitter.py` | M05: page text (pdfplumber; no vision yet), rule classifier, LLM fallback (`get_llm("splitter")`), context smoothing, grouping with boundary keys, label verification, duplicates, manifest + completeness | M05 |
+| `app/services/document_pipeline.py` | Default ingestion pipeline: split (M05) → run extractors (M06) → de-duplicate statements → idempotent upsert of `submission_pages`, `documents`, `bank_transactions` | M05/M06 |
+| `app/services/classifier.py`, `app/prompts/classifier.py` | M07: rule pass + batched LLM labels (fixed set, amount bands, digits masked) with validation; `classify_transactions` upserts `transaction_classifications` per analysis run. Not wired into a workflow until P1-11 | M07 |
+| `app/extractors/{__init__,common,bank_tables,bank_statement}.py`, `app/prompts/column_mapper.py` | M06 registry + bank statement extractor: word/ruled table readers, synonym column mapping (+ LLM mapper on masked samples), row assembly, running-balance check, swap/newest-first detection, metadata, counterparty key, rule tags, overlap de-dup. Other document types → `SKIPPED` | M06 |
 | `app/api/routes.py` | Legacy endpoints (documents, workflows, legacy audit) with role checks; `get_checkpointer` returns the shared one | M03/M04/M12/M14 |
 | `app/api/routers/admin.py` | Reviewer administration (M02) | M02 |
 | `app/api/routers/audit.py` | v2 audit endpoints (verify chain, per-application events) | M14 |
@@ -30,9 +37,10 @@ Still legacy: identity of the borrower is a free-text `borrower_id`. There is no
 | `app/core/config.py` | `Settings` with validation of `APP_ENV` and `LLM_PROVIDER` (`model_validator`), DB URL builders, `llm_identity()` | M01 |
 | `app/core/database.py` | Engine/session; legacy ORM models `DocumentEvidence`, `StrictAuditLedger`; `init_db()` = connectivity check only (no DDL); `get_document_evidence` returns newest **COMPLETED** row | M01 |
 | `app/core/errors.py` | `LoanLensError` hierarchy, one subclass per API error code | M01 |
-| `app/core/storage.py` | boto3 client, bucket check, presigned POST, download, `check_storage_ready` | M04 |
+| `app/core/storage.py` | boto3 client, bucket check, `check_storage_ready`; legacy presigned POST/download; v2 `generate_presigned_upload` (exact Content-Type + size range), `head_object`, `put_object`, `download_to` (errors → `StorageError`). Client is still built at import (lazy build deferred) | M04 |
 | `app/core/middleware.py`, `logging.py`, `rate_limit.py`, `cleanup.py` | Request ID, JSON logs, slowapi limiter, stale-upload cleanup | M01 |
 | `app/engine/catalogue.py`, `app/engine/policy.py` | M08/M09 catalogues; policy schema, rule conditions and `evaluate_tier` (pure). The legacy graph still uses its own `run_risk_tiering` until P1-11 | M11 |
+| `app/services/application_service.py`, `app/api/routers/applications.py`, `app/repositories/applications_repo.py` | M03 applications: create/list/get/patch/retry, `transition()` state machine with `SELECT … FOR UPDATE`, INTAKE scoping, audit `APPLICATION_CREATED`/`APPLICATION_UPDATED`. `_emit_status_webhook` exists but is not wired yet | M03 |
 | `app/services/policy_service.py`, `app/api/routers/policies.py`, `policies/profiles/*.yaml` | Load + validate profiles at startup (invalid → startup fails), snapshot to `policy_profiles` with hash/version rules + `POLICY_PROFILE_LOADED` audit; read endpoints; 2 example profiles | M11 |
 | `app/domain/enums.py` | Target enums (`ReviewerRole`, `ApplicationStatus`, `DocumentType`, `AuditEventType`, …) | domain |
 | `app/repositories/reviewers_repo.py` | `Reviewer` ORM model + SQL | M02 |
@@ -77,6 +85,18 @@ Base `/api/v1` except `/health` and `/ready`. Auth: `X-API-Key` → reviewer (M0
 | POST | `/admin/reviewers/{id}/deactivate` | ADMIN | 10/min | Last active ADMIN is protected |
 | GET | `/policies` | any authenticated | 120/min | Active policy profiles (key, version, name, ticket/tenure ranges, required documents) |
 | GET | `/policies/{profile_key}` | any authenticated | 120/min | Full content + hash; `?version=`; unknown → 404 |
+| POST | `/applications` | ADMIN, INTAKE | 30/min (`RATE_LIMIT_CREATE_APPLICATION`) | Create DRAFT; validates PAN/GSTIN, money as strings, ticket/tenure vs active profile; audit `APPLICATION_CREATED` |
+| GET | `/applications` | any authenticated (INTAKE: own only) | 120/min | Filters `status`, `policy_profile_key`, `min_tier`; IN_REVIEW sorted tier desc / oldest first; keyset cursor |
+| GET | `/applications/{id}` | any authenticated (INTAKE: own only, else 404) | 120/min | Read model with latest submission, current run (tier), decision |
+| PATCH | `/applications/{id}` | ADMIN, INTAKE | 30/min | DRAFT only; re-validates; audit `APPLICATION_UPDATED` (old → new) |
+| POST | `/applications/{id}/retry` | ADMIN, INTAKE | 30/min | FAILED only; FAILED → PROCESSING. Current submission FAILED → reset to RECEIVED + re-run ingestion; PROCESSED → re-run analysis only |
+| POST | `/applications/{id}/submissions` | ADMIN, INTAKE | 20/min (`RATE_LIMIT_UPLOAD`) | Open version N+1 (`PENDING_UPLOAD`); optional `carry_forward_from_submission_id` copies its VALID files by reference. One open per application; terminal → 409 `ERR_APPLICATION_IMMUTABLE` |
+| POST | `/applications/{id}/submissions/{sid}/files/presigned-url` | ADMIN, INTAKE | 20/min | Register a file (optional `declared_doc_type`); presigned POST pins Content-Type and 1..`MAX_FILE_BYTES`. **PDF only until P1-15** (images → `ERR_UNSUPPORTED_FILE_TYPE`) |
+| POST | `/applications/{id}/submissions/{sid}/files/upload` | ADMIN, INTAKE | 20/min | Dev only (`ENABLE_LOCAL_UPLOAD=true`, else 404): multipart, streamed to object storage |
+| DELETE | `/applications/{id}/submissions/{sid}/files/{fid}` | ADMIN, INTAKE | 20/min | Open submission only; removes the file row, never the storage object |
+| POST | `/applications/{id}/submissions/{sid}/complete` | ADMIN, INTAKE | 20/min (`RATE_LIMIT_COMPLETE`) | 202. HEAD every non-carried file (`ERR_UPLOAD_NOT_FOUND` lists ids), `ERR_NO_FILES`; RECEIVED; supersedes older versions + active run; DRAFT → SUBMITTED, PROCESSING/IN_REVIEW/FAILED → PROCESSING; enqueues ingestion. Idempotent |
+| GET | `/applications/{id}/submissions` | any authenticated (INTAKE: own only) | 120/min (`RATE_LIMIT_READ`) | All versions, newest first, with files |
+| GET | `/applications/{id}/submissions/{sid}` | any authenticated (INTAKE: own only) | 120/min | One version with files (status, checksum, pages, first page number, failure code) |
 
 ## 4. Current ingestion (legacy, unchanged in Phase 0)
 `process_document_task(document_id, borrower_id, document_type, s3_key)`: download (if S3) → size <= 20 MB → magic bytes `%PDF-` → SHA-256 → `parse_financial_evidence` → `structured_data` JSON-safe → status `COMPLETED`; `ValueError` → `FAILED: <msg>`, other errors → `FAILED`.
@@ -122,7 +142,10 @@ Full list with fake values in `.env.example`.
   - Tracing and logs: `LANGCHAIN_TRACING_V2` (**`false`**, D-026), `LANGCHAIN_API_KEY`, `LANGCHAIN_PROJECT` (`governance-ai-pipeline`), `MLFLOW_TRACKING_URI` (`http://127.0.0.1:5000`), `HF_HOME`, `TORCH_HOME`, `LOG_FORMAT` (`json`), `LOG_LEVEL` (`INFO`)
   - Celery: `CELERY_BROKER_URL` (`sqla+sqlite:///celery_broker.sqlite`), `CELERY_RESULT_BACKEND` (`db+sqlite:///celery_backend.sqlite`)
 - Policy: `POLICY_PROFILES_DIR` (`policies/profiles`). `POSTGRES_SSL` now also applies to the LangGraph checkpointer URL (default `require`, D-035).
-- **Not yet implemented** (planned in M01 §5): `MAX_FILE_*`, vision, splitter, classifier, review and webhook settings.
+- Submissions (M04): `MAX_FILE_BYTES` (25 MB), `MAX_FILE_PAGES` (300), `MAX_FILES_PER_SUBMISSION` (50), `MAX_SUBMISSION_PAGES` (400), `IMAGE_MIN_SIDE_PX` (800, used from P1-15), `PRESIGNED_URL_EXPIRY_SECONDS` (3600), `ENABLE_LOCAL_UPLOAD` (false), `WORKER_TEMP_DIR` (`uploads/`), `RATE_LIMIT_UPLOAD` / `RATE_LIMIT_COMPLETE` (20/minute), `RATE_LIMIT_READ` (120/minute).
+- Splitter (M05): `SPLITTER_MIN_CONFIDENCE` (0.60), `SPLITTER_LLM_BATCH_PAGES` (10), `SPLITTER_LLM_MAX_CHARS_PER_PAGE` (2000).
+- Classifier (M07): `CLASSIFIER_BATCH_SIZE` (50), `CLASSIFIER_MIN_CONFIDENCE` (0.70).
+- **Not yet implemented** (planned in M01 §5): vision, review and webhook settings.
 
 ## 8. Environment quirks (keep these)
 - Python 3.13 on Windows can hang in `platform` WMI queries. `app/main.py` and `app/worker.py` monkeypatch `platform.uname/system/machine/win32_ver`; `.venv/Lib/site-packages/sitecustomize.py` also exists (per README) to patch all processes. Don't remove.

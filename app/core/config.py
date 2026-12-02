@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -38,6 +40,29 @@ class Settings(BaseSettings):
     # --- Upload retention ---
     # How many days before uploaded PDFs are deleted on server startup.
     UPLOAD_RETENTION_DAYS: int = 90
+
+    # --- Submissions & ingestion (M04) ---
+    MAX_FILE_BYTES: int = 25 * 1024 * 1024
+    MAX_FILE_PAGES: int = 300
+    MAX_FILES_PER_SUBMISSION: int = 50
+    MAX_SUBMISSION_PAGES: int = 400
+    IMAGE_MIN_SIDE_PX: int = 800
+    PRESIGNED_URL_EXPIRY_SECONDS: int = 3600
+    # Dev-only direct multipart upload (streams to object storage, never local disk).
+    ENABLE_LOCAL_UPLOAD: bool = False
+    # Where the ingestion worker downloads files while validating them; always cleaned up.
+    WORKER_TEMP_DIR: str = "uploads/"
+
+    # --- Document splitter (M05) ---
+    # LLM page-type answers below this confidence become UNKNOWN.
+    SPLITTER_MIN_CONFIDENCE: Decimal = Decimal("0.60")
+    SPLITTER_LLM_BATCH_PAGES: int = 10
+    SPLITTER_LLM_MAX_CHARS_PER_PAGE: int = 2000
+
+    # --- Transaction classifier (M07) ---
+    CLASSIFIER_BATCH_SIZE: int = 50
+    # LLM labels below this confidence are stored as UNCLASSIFIED.
+    CLASSIFIER_MIN_CONFIDENCE: Decimal = Decimal("0.70")
 
     # --- Policy profiles (M11) ---
     # Directory of lender policy profile YAML files, loaded and snapshotted at startup.
@@ -84,6 +109,14 @@ class Settings(BaseSettings):
     # LOG_FORMAT: "json" (production) or "text" (local dev, default)
     LOG_FORMAT: str = "json"
     LOG_LEVEL: str = "INFO"
+
+    # --- Webhooks & Rate Limits ---
+    WEBHOOK_URL: str | None = None
+    WEBHOOK_SECRET: str | None = None
+    RATE_LIMIT_CREATE_APPLICATION: str = "30/minute"
+    RATE_LIMIT_UPLOAD: str = "20/minute"
+    RATE_LIMIT_COMPLETE: str = "20/minute"
+    RATE_LIMIT_READ: str = "120/minute"
 
     # --- S3 / MinIO Configuration ---
     AWS_ACCESS_KEY_ID: str
@@ -188,6 +221,9 @@ class Settings(BaseSettings):
             return ("mock", None)
         model_attr = _PROVIDER_MODEL_ATTR.get(provider)
         return (provider, getattr(self, model_attr) if model_attr else None)
+
+    WEBHOOK_URL: str | None = None
+    WEBHOOK_SECRET: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
