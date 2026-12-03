@@ -8,12 +8,30 @@
 | Item | Value |
 |---|---|
 | Current phase | **Phase 1 — Core Value** (in progress) |
-| **NEXT task** | **P1-11** Workflow v2 — M12 ([ROADMAP.md](ROADMAP.md#p1-11-workflow-v2-l--m12)) |
-| Then | P1-12 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
-| Verified baseline | `uv run pytest` → **635 passed, 26 skipped, 1 warning** (2026-12-02, after P1-10). The 26 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **661 passed**. |
-| Last updated | 2026-12-02 — P1-10 implemented and verified (Claude) |
+| **NEXT task** | **P1-12** Decision, review package, memo v1 — M13 ([ROADMAP.md](ROADMAP.md#p1-12-decision-review-package-memo-v1-m--m13)) |
+| Then | P1-13 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
+| Verified baseline | `uv run pytest` → **651 passed, 32 skipped, 1 warning** (2026-12-03, after P1-11). The 32 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_workflow_postgres.py` (6), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **683 passed**. |
+| Last updated | 2026-12-03 — P1-11 implemented and verified (Claude) |
 
 ## In progress / handoff notes
+
+**P1-11 handoff notes (2026-12-03, Claude):**
+- Built: `app/services/analysis_graph.py` (graph v2), `app/services/analysis_service.py` (run lifecycle + node work), `app/tasks/workflow.py` (`run_analysis`, `resume_analysis`), `app/services/decision_service.py` (decision core). Details in M12 §7a.
+- Verified:
+  - 6 Postgres tests and 16 unit tests;
+  - real Celery tasks with the AsyncPostgresSaver checkpointer, plus resume from a second process;
+  - 4 deliberate code breaks, each caught;
+  - no schema change.
+- **Problems found and fixed:**
+  1. **A rejected decider could permanently block a case** (the bad payload was consumed past the gate and replayed on every resume). The decider is now checked before resuming (D-055).
+  2. **M03 vs M12 conflict on an unavailable policy:** the latest version is pinned and the case goes to tier 4 in review (D-053).
+  3. A missing classifier LLM now counts as degraded (D-054).
+  4. A tiering crash no longer blocks review (D-056).
+- **For P1-12 (M13):**
+  - `POST /applications/{id}/decision` validates (UNDERWRITER, not creator, IN_REVIEW, current run AWAITING_DECISION → else `ERR_STALE_ANALYSIS`, comments rule) and enqueues `RESUME_ANALYSIS_TASK` with `{"decision","comments","reviewer_id"}`;
+  - `record_decision` already writes the decision, terminal status, run COMPLETED and `DECISION_RECORDED` (`memo_hash: None` for now). Add the memo (draft at `evaluate_policy`, final at decision) and the webhook.
+- **Known gap:** a run left RUNNING by a hard-crashed worker is never retried (no sweeper). Note it for P4.
+_Nothing half-done._
 
 **P1-10 handoff notes (2026-12-02, Claude):**
 - Built: `app/engine/reconciliation.py` (pure), `app/engine/finding_templates.py`, `app/services/reconciliation_service.py`. Details in M09 §7a.
@@ -240,6 +258,13 @@ Things the next agent should know:
 ## Done
 | Date | Task | Summary |
 |---|---|---|
+| 2026-12-03 | P1-11 | Workflow v2 (M12):
+- LangGraph graph with linear nodes, supersede exits, a SYSTEM finding per failed analysis node, and human gate via `interrupt()`;
+- run lifecycle (`start_analysis_run`, pinned profile, `fail_run`);
+- tiering → run AWAITING_DECISION + application IN_REVIEW + `ANALYSIS_STARTED`/`ANALYSIS_COMPLETED` audit;
+- decision core (`check_decider`, idempotent `record_decision` → terminal status, run COMPLETED, `DECISION_RECORDED`);
+- Celery `run_analysis` (retries continue the same checkpointed run) and `resume_analysis`;
+- tests: `tests/unit/test_workflow_v2.py` (16), `tests/integration/test_workflow_postgres.py` (6). |
 | 2026-12-02 | P1-10 | Reconciliation (M09), Phase-1 codes:
 - declared vs proven (revenue mismatch/understated, undisclosed EMI);
 - banking behaviour (non-operating, owner capital, loan disbursal, cash, bounces, round trips, negative days, low ABB, volatility, concentration, insufficient history, period gap);

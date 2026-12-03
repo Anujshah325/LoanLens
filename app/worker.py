@@ -51,7 +51,7 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     # v2 task modules (thin wrappers in app/tasks); imported by the worker at startup.
-    include=["app.tasks.ingestion"],
+    include=["app.tasks.ingestion", "app.tasks.workflow"],
 )
 
 _worker_loop: asyncio.AbstractEventLoop | None = None

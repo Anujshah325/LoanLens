@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| PARTIAL (legacy graph in `app/services/workflow.py`) | 0 (P0-04/05/06), 1 (P1-11) | `app/services/workflow.py` (graph v2), `app/services/llm.py` (factory), `app/tasks/workflow.py` (Celery), `app/repositories/analysis_runs_repo.py` |
+| Graph v2 DONE (P1-11); legacy graph still in `app/services/workflow.py` for the legacy endpoints until P1-14 | 0 (P0-04/05/06), 1 (P1-11) | `app/services/analysis_graph.py` (graph v2), `app/services/analysis_service.py` (run lifecycle + node work), `app/tasks/workflow.py` (Celery), `app/services/llm.py` (factory), `app/services/decision_service.py` (decision core, M13) |
 
 ## 1. Purpose
 Run the analysis for one submission as a durable, checkpointed **LangGraph** state machine that always ends at the **human gate**, then records the decision when the underwriter responds.
@@ -89,6 +89,41 @@ Each node logs start/end with `analysis_run_id` and duration; LLM calls tagged w
 - Superseded run stops at next node.
 - Resume with APPROVED/REJECTED → terminal status, decision row, audit event; resume twice → second is no-op.
 - No code path reaches `record_decision` without passing `human_gate` (graph structure test).
+
+## 7a. Implementation notes (P1-11)
+- **Verified:**
+  - 6 real-Postgres tests (`tests/integration/test_workflow_postgres.py`):
+    - an ingested synthetic application reaches `IN_REVIEW` with metrics, findings and a tier;
+    - a failing node leads to `FND_SYS_*` (error class only, never the message), tier ≥ 3, still IN_REVIEW;
+    - a superseded run stops at the next node;
+    - an inactive profile forces tier 4;
+    - an infrastructure failure → run and application FAILED;
+    - approve/reject paths; resume twice → one decision.
+  - 16 unit tests (`tests/unit/test_workflow_v2.py`), including the graph-structure test (record_decision only via human_gate; the gate has no exit to END) and task retry tests.
+  - **Real Celery tasks** (`task.apply`) against Postgres with the **AsyncPostgresSaver** worker checkpointer (checkpoints confirmed in the `checkpoints` table), and **resume from a separate process**.
+  - 4 deliberate code breaks, each caught.
+- **Code layout:** graph v2 lives in `analysis_graph.py`, so the legacy graph keeps serving the legacy endpoints until P1-14 (removal needs approval). Nodes call `analysis_service` functions; each opens its own session and commits its step. State holds only ids and summaries.
+- **Edges:** linear. After every node except the gate there is a conditional exit to END when the node reports `status = superseded`; the wrapper checks the run status (SUPERSEDED or FAILED) before each node. `human_gate → record_decision` is a plain edge.
+- **Failures:**
+  - `load_context`, `evaluate_policy` and `record_decision` are infrastructure: they raise, the task retries (30 s / 2 min / 5 min) and **continues the same run from its checkpoint** (`ainvoke(None)`), then `fail_run` (run and application FAILED, `ANALYSIS_FAILED`);
+  - analysis nodes become SYSTEM findings (deterministic id per run + code, once);
+  - **classifier batches failing (LLM unavailable, also mock mode) also raise `FND_SYS_CLASSIFIER_DEGRADED`** (D-054). In mock/dev every run is therefore tier ≥ 3;
+  - a crash inside `evaluate_tier` → tier 4 with reason `TIERING_FAILED` (D-056).
+- **Run creation** (`start_analysis_run`):
+  - the submission must be PROCESSED and the application PROCESSING; any RUNNING/AWAITING_DECISION run → no-op (duplicate delivery);
+  - the profile is pinned to the active version, else the **latest version of the key even if inactive**, which gives `FND_SYS_POLICY_UNAVAILABLE` and tier 4, still IN_REVIEW (D-053);
+  - a key with no version at all → application FAILED + `ANALYSIS_FAILED` (no run);
+  - `prompt_versions` and the LLM identity are stored on the run.
+- **Tiering:** metrics are **recomputed unrounded** for reconcile and evaluate_policy (pure, deterministic), so findings and tier rules see the engine's exact values. The classification stats go into the `ANALYSIS_COMPLETED` payload (no column).
+- **Resume:**
+  - `resume_analysis` is a no-op unless the run is AWAITING_DECISION;
+  - it validates the payload, then **checks the decider before resuming** (active UNDERWRITER, not the creator). A rejected decision would otherwise be consumed past the gate and replayed by every later resume (D-055);
+  - validation/forbidden errors are not retried.
+- **Follow-ups:**
+  - draft memo at `evaluate_policy` and final memo (P1-12);
+  - webhook on IN_REVIEW/decision (P1-12, M13 §4.4);
+  - recovery of a run left RUNNING by a hard-crashed worker (no sweeper yet);
+  - the API lifespan still compiles the legacy graph (P1-14).
 
 ## 8. Dependencies
 M03, M07–M11, M13, M14, M15.

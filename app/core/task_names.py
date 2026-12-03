@@ -6,4 +6,5 @@ them). Keeping them here means the API never imports worker code.
 """
 
 INGESTION_TASK = "loanlens.ingestion.process_submission"  # M04, P1-05
-ANALYSIS_TASK = "loanlens.workflow.run_analysis"  # M12, implemented in P1-11
+ANALYSIS_TASK = "loanlens.workflow.run_analysis"  # M12 (P1-11)
+RESUME_ANALYSIS_TASK = "loanlens.workflow.resume_analysis"  # M12 (P1-11), enqueued by M13

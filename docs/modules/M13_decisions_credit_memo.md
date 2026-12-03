@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED (legacy `resume` + logging-only `execute`) | 1 (P1-12); LLM narrative 4 (P4-01); webhooks hardening 4 (P4-03) | `app/services/decision_service.py`, `app/services/memo.py`, `app/services/review_package.py`, `app/services/webhooks.py`, `app/api/routers/reviews.py` |
+| PARTIAL: decision core `record_decision` + `check_decider` built in P1-11 (`app/services/decision_service.py`); API, review package, memo, webhooks in P1-12 | 1 (P1-12); LLM narrative 4 (P4-01); webhooks hardening 4 (P4-03) | `app/services/decision_service.py`, `app/services/memo.py`, `app/services/review_package.py`, `app/services/webhooks.py`, `app/api/routers/reviews.py` |
 
 ## 1. Purpose
 Give the underwriter one **review package**, accept their **decision** (APPROVE → `REFERRED_FOR_SANCTION`, REJECT → `REJECTED` — D-009), and produce a **credit memo** that records what was found and decided.
