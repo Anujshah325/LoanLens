@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED | Bank/completeness/identity-basic: 1 (P1-10) · GST/ITR: 2 · Financials/bureau/KYC: 3 | `app/engine/reconciliation.py` (pure), `app/engine/findings_catalogue.py` |
+| Phase-1 codes DONE (P1-10); GST/ITR, financials/bureau/KYC NOT STARTED | Bank/completeness/identity-basic: 1 (P1-10) · GST/ITR: 2 · Financials/bureau/KYC: 3 | `app/engine/reconciliation.py` (pure), `app/engine/finding_templates.py`, catalogue in `app/engine/catalogue.py`; `app/services/reconciliation_service.py` (DB input + persistence) |
 
 ## 1. Purpose
 Compare **declared vs proven** and **document vs document**, and turn every gap, inconsistency, extraction problem and policy breach into a **finding** with evidence. Findings are what the underwriter reads and what the policy engine tiers.
@@ -115,6 +115,27 @@ Format INR with Indian grouping in descriptions (`₹5,00,000.00`); `values` kee
 
 ## 7. Tests and acceptance (P1-10 and later)
 For every code: one test that triggers it (including exactly-at-threshold boundary behaviour: thresholds are **strict** `>`/`<` as written above) and one that doesn't; severity escalation tests; citation presence tests; neutral-language test (no banned words — R-15 list) over all templates.
+
+## 7a. Implementation notes (P1-10)
+- **Verified:**
+  - **End to end against the synthetic generator's planted findings** (extract → ground-truth labels → metrics → reconcile): **100/100 cases exact** (seeds 21 and 8). Every planted and incidental code is raised, nothing extra, across 12 codes (revenue mismatch, undisclosed EMI, non-operating, owner capital, cash, bounces, round trips, insufficient history, FOIR, income not computable, name mismatch, missing document).
+  - 49 unit tests (`tests/unit/test_reconciliation.py`): trigger and at-threshold non-trigger for every Phase-1 code, severity escalation, citations, overrides, a neutral-language scan of every template, INR formatting.
+  - 2 real-Postgres tests: citations resolve to real document pages and transactions; re-runs; identity sources.
+  - 5 deliberate code breaks, each caught.
+- **Codes not built yet:** Phase 2/3 codes (turnover, GST/ITR, DSCR, bureau, multiple PANs), the vision codes (P1-15), and `FND_SYS_*` (raised by M12 nodes, P1-11).
+- **Citations:**
+  - `FindingCitation` = document + page (+ transaction) **or** a `field` (`manifest` for missing documents, `submission_files` + `file_id` for invalid/duplicate files, `submission_pages` + page for pages outside any document);
+  - a finding without evidence gets `field: manifest` (never zero citations);
+  - at most 20 transaction citations (10 for revenue/concentration);
+  - stored in `findings.citations` as JSON.
+- **Severity:** escalations as specified (bounces, FOIR, revenue, unknown-page share, type-mismatch kind; missing documents from `required_documents[].severity_if_missing`), then the profile's `severity_overrides`. **Stored severity is post-override** (M11 applying overrides again is idempotent).
+- **Thresholds:** from the profile, strict as written. Two values that M09 fixed in its text are now profile fields with those defaults (D-050): `tolerances.declared_revenue_understated_pct` (50) and `limits.owner_capital_inflow_min` (₹1,00,000, inclusive `≥`). The 10% unknown-page escalation stays a constant (document quality, not credit).
+- **Revenue:** declared = 0 with verified > 0 → `UNDERSTATED`, with no `difference_pct` and "declared as zero" in the description. No revenue findings when there is no window; `INCOME_NOT_COMPUTABLE` covers that case.
+- **Identity:**
+  - the name check compares the bank account holder with the business and applicant names (max ratio, normalised: M/S, PVT, LTD, &, punctuation);
+  - PAN/GSTIN are harvested **only from KYC/ITR/GST_RETURN pages** (D-051). GSTIN characters 3–12 are compared as a PAN;
+  - each distinct mismatching value is raised once.
+- **Service:** `reconcile_and_store(db, analysis_run_id, application_id, submission_id, spec, metrics)` builds the manifest facts from DB rows (missing required = profile required − present types; unknown pages = pages of UNKNOWN documents; image-only pages; duplicate files from page signals; invalid files), replaces the run's **RULE** findings (SYSTEM/AI rows are kept), and does not commit.
 
 ## 8. Dependencies
 M05, M06, M08, M11 (parameters). Consumers: M11 (tiering), M12, M13.

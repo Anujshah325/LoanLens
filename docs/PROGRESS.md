@@ -8,12 +8,49 @@
 | Item | Value |
 |---|---|
 | Current phase | **Phase 1 — Core Value** (in progress) |
-| **NEXT task** | **P1-09** Financial engine — bank metrics — M08 ([ROADMAP.md](ROADMAP.md#p1-09-financial-engine--bank-metrics-m--m08)) |
-| Then | P1-10 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
-| Verified baseline | `uv run pytest` → **555 passed, 23 skipped, 1 warning** (2026-12-02, after P1-08). The 23 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_classifier_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **578 passed**. |
-| Last updated | 2026-12-02 — P1-08 implemented and verified (Claude) |
+| **NEXT task** | **P1-11** Workflow v2 — M12 ([ROADMAP.md](ROADMAP.md#p1-11-workflow-v2-l--m12)) |
+| Then | P1-12 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
+| Verified baseline | `uv run pytest` → **635 passed, 26 skipped, 1 warning** (2026-12-02, after P1-10). The 26 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **661 passed**. |
+| Last updated | 2026-12-02 — P1-10 implemented and verified (Claude) |
 
 ## In progress / handoff notes
+
+**P1-10 handoff notes (2026-12-02, Claude):**
+- Built: `app/engine/reconciliation.py` (pure), `app/engine/finding_templates.py`, `app/services/reconciliation_service.py`. Details in M09 §7a.
+- Verified:
+  - **100/100 synthetic cases** produce exactly the generator's planted + incidental findings;
+  - 49 unit tests and 2 Postgres tests (citations resolve to real pages/transactions);
+  - 5 deliberate code breaks, each caught;
+  - no schema change.
+- **Issues found and fixed:**
+  1. Two hard-coded credit thresholds in the M09 text (owner capital ₹1,00,000; understated 50%) are now profile fields with those defaults (D-050).
+  2. PAN harvesting from any page would have raised CRITICAL mismatches from counterparties' PANs on statements; it is now limited to identity documents (D-051).
+  3. Missing-document and skipped-file findings had no possible page citation under the Citation model; they now cite a `field` (D-052).
+- **For P1-11 (M12):**
+  - the node order is `classify_transactions` → `compute_and_store_metrics` → `reconcile_and_store` (pass the metrics returned by the previous step) → AI review → `evaluate_tier(findings, metrics, spec)`;
+  - findings carry post-override severity;
+  - raise `FND_SYS_*` findings yourself when a node fails, with source SYSTEM; reconciliation keeps them on re-run;
+  - `FND_SYS_CLASSIFIER_DEGRADED` should use the classifier stats (e.g. `batches_failed > 0`).
+_Nothing half-done._
+
+**P1-09 handoff notes (2026-12-02, Claude):**
+- Built: the pure engine `app/engine/{inputs,metrics,emi,patterns}.py` and `app/services/metrics_service.py`. Details in M08 §6a.
+- Verified:
+  - **690/690 values agree** with the synthetic generator's independent metric code (69 cases);
+  - 24 hand-computed unit tests and 1 Postgres test;
+  - 7 deliberate code breaks, each caught;
+  - `alembic check` shows no drift.
+- **Errors found and fixed:**
+  1. **P1-07 tag bug:** "RETURN CHARGES" lacked `BOUNCE_CHARGE`, so bounce charges would have counted as bounces (D-049).
+  2. **Spec gap:** NACH return charges could form a fake EMI series; bounce rows are now excluded from EMI detection (D-048).
+  3. Metrics no longer use FAILED or duplicate statements (D-048).
+- **For P1-10 (M09):**
+  - metrics come back from `compute_and_store_metrics` (unrounded) and from `analysis_metrics` (rounded);
+  - None values carry `details.reason`;
+  - EMI series, bounce ids and round-trip id pairs are in details for citations;
+  - `window_months.details` has `months`, `window_start/end`, `full_months_available`, `min_months_required` and `excluded_statements`.
+- **For P1-11:** call `compute_and_store_metrics` after `classify_transactions`, inside the same run.
+_Nothing half-done._
 
 **P1-08 handoff notes (2026-12-02, Claude):**
 - Built: `app/services/classifier.py` (rules, amount bands, masked LLM batches, validation, consistency count, `build_classifier_inputs`, `classify_transactions`) and `app/prompts/classifier.py` (label table, 10 synthetic few-shot examples). Details in M07 §7a.
@@ -203,6 +240,22 @@ Things the next agent should know:
 ## Done
 | Date | Task | Summary |
 |---|---|---|
+| 2026-12-02 | P1-10 | Reconciliation (M09), Phase-1 codes:
+- declared vs proven (revenue mismatch/understated, undisclosed EMI);
+- banking behaviour (non-operating, owner capital, loan disbursal, cash, bounces, round trips, negative days, low ABB, volatility, concentration, insufficient history, period gap);
+- policy (FOIR, income not computable);
+- identity (PAN/GSTIN from identity documents, account-holder name);
+- completeness/quality (missing required, unknown/image-only pages, type mismatch, duplicate/invalid files, extraction partial/failed, balance-check failures, high unclassified);
+- citations, neutral templates, profile thresholds and overrides; RULE findings stored per run;
+- tests: `tests/unit/test_reconciliation.py` (49), `tests/integration/test_reconciliation_postgres.py` (2). |
+| 2026-12-02 | P1-09 | Financial engine — bank metrics (M08):
+- window of full months;
+- monthly credit series, verified revenue (mean/median), volatility, non-operating, cash and unclassified ratios, trend;
+- EMI detection (amount clusters + 25–35-day chains), amortised proposed EMI (prec 28), existing EMI used, FOIR;
+- bounces/charges, ADB/minimum/negative days (combined accounts), ABB-to-EMI, round trips, top-customer concentration, balance-check ratio;
+- `metrics_service` builds input from the DB and stores rounded metrics;
+- `BOUNCE_CHARGE` tag fixed;
+- tests: `tests/unit/test_metrics_engine.py` (24), `tests/integration/test_metrics_postgres.py` (1), and 7 new tag tests. |
 | 2026-12-02 | P1-08 | Transaction classifier (M07):
 - rule table (bounce, interest, cash, self cheque, tax with bank-charge guard, self transfer via fuzzy own-name match, bank charges);
 - LLM pass in batches with short ids, amount bands, masked narrations, fixed labels, direction/confidence/id validation, failure → UNCLASSIFIED/NONE;

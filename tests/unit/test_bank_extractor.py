@@ -451,3 +451,16 @@ def test_a_statement_fully_contained_in_another_becomes_skipped():
     assert copy.summary["reason"] == "duplicate_statement"
     assert (copy.summary["rows_total"], copy.summary["balance_ok_ratio"]) == (0, None)
     assert copy.summary["duplicates_removed"] == 2
+
+
+@pytest.mark.parametrize(
+    "narration",
+    ["ECS/NACH RETURN CHARGES + GST", "BOUNCE CHARGES", "CHQ RTN CHGS 12", "NACH RTN CHG",
+     "CHEQUE RETURN CHARGE", "DISHONOUR CHGS"],
+)
+def test_spelled_out_return_charges_are_bounce_charges(narration):
+    assert "BOUNCE_CHARGE" in rule_tags(narration)
+
+
+def test_a_return_itself_is_not_a_charge():
+    assert "BOUNCE_CHARGE" not in rule_tags("CHQ/NACH RETURN INSUFFICIENT FUNDS")

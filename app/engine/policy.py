@@ -135,6 +135,9 @@ class TolerancesSection(_Strict):
     gst_bank_ratio_max: Decimal = Field(gt=0)
     itr_gst_pct: Decimal = Field(ge=0)
     financials_gst_pct: Decimal = Field(ge=0)
+    # M09 FND_REC_DECLARED_REVENUE_UNDERSTATED (informational). Default = M09 §5.1 value, so
+    # existing profile files keep their content hash (D-050).
+    declared_revenue_understated_pct: Decimal = Field(default=Decimal("50"), ge=0)
 
     @model_validator(mode="after")
     def _ordered(self) -> "TolerancesSection":
@@ -162,6 +165,8 @@ class LimitsSection(_Strict):
     dpd_critical: int = Field(ge=0)
     enquiries_6m_max: int = Field(ge=0)
     gst_late_filings_max: int = Field(ge=0)
+    # M09 FND_BANK_OWNER_CAPITAL_AS_INFLOW: an owner-capital credit at least this large.
+    owner_capital_inflow_min: Decimal = Field(default=Decimal("100000.00"), ge=0)
 
     @model_validator(mode="after")
     def _ordered(self) -> "LimitsSection":

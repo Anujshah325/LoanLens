@@ -56,6 +56,7 @@ tolerances:
   gst_bank_ratio_max: "1.30"
   itr_gst_pct: "15"
   financials_gst_pct: "15"
+  declared_revenue_understated_pct: "50"   # optional, default 50 (D-050)
 
 limits:
   foir_max: "0.50"
@@ -74,6 +75,7 @@ limits:
   dpd_critical: 90
   enquiries_6m_max: 6
   gst_late_filings_max: 3
+  owner_capital_inflow_min: "100000.00"     # optional, default 1,00,000 (D-050)
 
 severity_overrides:                        # optional: change default severity of a finding code
   FND_BANK_HIGH_CASH_DEPOSITS: HIGH

@@ -172,7 +172,13 @@ RULE_TAGS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"RETURN|\bRTN\b|\bRETD\b|REVERSAL OF|INSUFF|CHQ RET|ECS RET|NACH RTN|BOUNCE"
             r"|DISHONOU?R",
         ),
-        ("BOUNCE_CHARGE", r"RETURN CHG|BOUNCE CHG|CHQ RTN CHGS|NACH RTN CHG|RTN CHG"),
+        # Any return/bounce word followed by a charge word ("RETURN CHARGES", "RTN CHGS",
+        # "BOUNCE CHG"...). Spelled-out "CHARGES" was missed before, so charges were counted
+        # as bounces (M08 bounce_count).
+        (
+            "BOUNCE_CHARGE",
+            r"\b(?:RETURN|RTN|RETD|BOUNCE|DISHONOU?R)\w*\s+(?:CHG|CHGS|CHRG|CHARGE|CHARGES)\b",
+        ),
         ("NACH_ECS", r"\bN?ACH\b|NACH|\bECS\b"),
         ("CASH", r"CASH DEP|CASH DEPOSIT|BY CASH|CASH WDL|ATM WDL|\bATW\b"),
         ("UPI", r"\bUPI\b"),
