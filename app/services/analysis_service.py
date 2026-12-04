@@ -47,6 +47,8 @@ from app.services.classifier import build_classifier_inputs, classify_transactio
 from app.services.metrics_service import build_metrics_input, compute_and_store_metrics
 from app.services.policy_service import get_active_profile, get_profile_by_id
 from app.services.reconciliation_service import reconcile_and_store
+from app.services.review_package import generate_and_save_run_memo
+from app.services.webhooks import enqueue_status_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +199,13 @@ async def fail_run(session_factory: SessionFactory, run_id: uuid.UUID, reason: s
             payload={"analysis_run_id": str(run.id), "reason": reason[:200]},
         )
         await db.commit()
+        if app_row is not None and app_row.status == str(ApplicationStatus.FAILED):
+            enqueue_status_webhook(
+                application_id=run.application_id,
+                external_ref=app_row.external_ref,
+                status=str(ApplicationStatus.FAILED),
+                risk_tier=run.risk_tier,
+            )
         return True
 
 
@@ -392,7 +401,7 @@ async def evaluate_policy(
             tier = 4  # M12: an unavailable policy always gets the highest scrutiny
             reasons = [{"source": "FINDING", "ref": POLICY_UNAVAILABLE, "tier": 4}, *reasons]
 
-        await get_application_by_id_for_update(db, ctx.run.application_id)
+        app_row = await get_application_by_id_for_update(db, ctx.run.application_id)
         run = await _lock_run(db, run_id)
         if run.status != str(AnalysisRunStatus.RUNNING):
             return {"status": "superseded"}
@@ -401,13 +410,18 @@ async def evaluate_policy(
         run.tier_reasons = reasons
         run.status = str(AnalysisRunStatus.AWAITING_DECISION)
         run.awaiting_decision_at = now
-        await transition(
+        app_row = await transition(
             db,
             run.application_id,
             ApplicationStatus.IN_REVIEW,
             actor=ACTOR,
             reason="analysis_completed",
         )
+        try:
+            async with db.begin_nested():
+                await generate_and_save_run_memo(db, application=app_row, run=run)
+        except Exception:
+            logger.exception("Draft memo generation failed for run %s", run_id)
         severities: dict[str, int] = {}
         for sev in final_severities:
             severities[str(sev)] = severities.get(str(sev), 0) + 1
@@ -429,4 +443,10 @@ async def evaluate_policy(
             },
         )
         await db.commit()
+        enqueue_status_webhook(
+            application_id=run.application_id,
+            external_ref=app_row.external_ref,
+            status=str(ApplicationStatus.IN_REVIEW),
+            risk_tier=tier,
+        )
         return {"risk_tier": tier, "tier_reasons": reasons, "findings_count": len(findings)}

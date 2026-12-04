@@ -18,7 +18,15 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ForbiddenError, InvalidStateError, ValidationFailedError
+from app.core.errors import (
+    CommentsRequiredError,
+    ForbiddenError,
+    InvalidStateError,
+    NotFoundError,
+    StaleAnalysisError,
+    ValidationFailedError,
+)
+from app.core.task_names import RESUME_ANALYSIS_TASK
 from app.domain.enums import (
     AnalysisRunStatus,
     ApplicationStatus,
@@ -26,16 +34,19 @@ from app.domain.enums import (
     DecisionType,
     ReviewerRole,
 )
-from app.repositories.analysis_repo import AnalysisRun, Finding
+from app.repositories.analysis_repo import AnalysisRun, Finding, list_runs_for_application
 from app.repositories.applications_repo import (
     LoanApplication,
     get_application_by_id_for_update,
 )
 from app.repositories.decisions_repo import Decision
 from app.repositories.reviewers_repo import Reviewer
-from app.repositories.submissions_repo import get_submission_by_id
+from app.repositories.submissions_repo import get_submission_by_id, list_submissions_for_application
 from app.services.application_service import transition
 from app.services.audit_service import Actor, append_event, canonical_json
+from app.services.policy_service import get_profile_by_id
+from app.services.reviewer_service import check_segregation_of_duties
+from app.services.webhooks import enqueue_status_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +154,7 @@ async def record_decision(
             f"Analysis run is {run.status}; a decision needs AWAITING_DECISION.",
             details={"current_status": run.status},
         )
-    await get_application_by_id_for_update(db, run.application_id)
+    app_row = await get_application_by_id_for_update(db, run.application_id)
     reviewer = await check_decider(db, run, payload)
 
     now = datetime.now(UTC)
@@ -159,10 +170,26 @@ async def record_decision(
         resulting_status=str(resulting),
     )
     db.add(decision)
+    await db.flush()
     actor = Actor.reviewer(reviewer.id)
-    await transition(db, run.application_id, resulting, actor=actor, reason="decision_recorded")
+    app_row = await transition(
+        db, run.application_id, resulting, actor=actor, reason="decision_recorded"
+    )
     run.status = str(AnalysisRunStatus.COMPLETED)
     run.completed_at = now
+
+    from app.services.review_package import generate_and_save_run_memo
+
+    memo_hash: str | None = None
+    try:
+        async with db.begin_nested():
+            final_memo = await generate_and_save_run_memo(
+                db, application=app_row, run=run, decision=decision, decider=reviewer
+            )
+            memo_hash = final_memo.content_hash
+    except Exception:
+        logger.exception("Final memo generation failed for run %s", run.id)
+
     submission = await get_submission_by_id(db, run.submission_id)
     await append_event(
         db,
@@ -178,15 +205,110 @@ async def record_decision(
             "comments_hash": _sha256(payload.comments) if payload.comments else None,
             "findings_digest": await _findings_digest(db, run.id),
             "set_checksum": submission.set_checksum if submission else None,
-            "memo_hash": None,  # memo arrives in P1-12
+            "memo_hash": memo_hash,
         },
     )
     await db.commit()
+    enqueue_status_webhook(
+        application_id=run.application_id,
+        external_ref=app_row.external_ref,
+        status=str(resulting),
+        risk_tier=run.risk_tier,
+    )
     logger.info(
-        "Decision %s recorded for run %s → %s",
+        "Decision %s recorded for run %s -> %s",
         payload.decision,
         run.id,
         resulting,
         extra={"analysis_run_id": str(run.id), "application_id": str(run.application_id)},
     )
     return decision
+
+
+def enqueue_decision_resume(analysis_run_id: uuid.UUID, payload: dict[str, object]) -> None:
+    """Dispatch Celery resume task (thin wrapper so API never imports worker internals)."""
+    from app.worker import celery_app
+
+    celery_app.send_task(RESUME_ANALYSIS_TASK, args=[str(analysis_run_id), payload])
+
+
+async def submit_decision(
+    db: AsyncSession,
+    *,
+    application_id: uuid.UUID,
+    reviewer: Reviewer,
+    decision: DecisionType,
+    comments: str | None,
+    analysis_run_id: uuid.UUID,
+) -> dict[str, str]:
+    """Validate and accept an underwriter decision via POST /decision (M13 §4.2, API_SPEC §2.5)."""
+    app_row = await get_application_by_id_for_update(db, application_id)
+    if app_row is None:
+        raise NotFoundError(
+            f"Application '{application_id}' not found.",
+            details={"application_id": str(application_id)},
+        )
+
+    check_segregation_of_duties(reviewer, app_row.created_by)
+
+    if app_row.status != str(ApplicationStatus.IN_REVIEW):
+        raise InvalidStateError(
+            f"Application is {app_row.status}; decisions require IN_REVIEW.",
+            details={"current_status": app_row.status},
+        )
+
+    subs = await list_submissions_for_application(db, application_id)
+    runs = await list_runs_for_application(db, application_id)
+    latest_sub = subs[0] if subs else None
+    current_run = (
+        next((r for r in runs if r.submission_id == latest_sub.id), None)
+        if latest_sub is not None
+        else (runs[0] if runs else None)
+    )
+    if (
+        current_run is None
+        or current_run.id != analysis_run_id
+        or current_run.status != str(AnalysisRunStatus.AWAITING_DECISION)
+    ):
+        raise StaleAnalysisError(
+            "Analysis run is stale or not awaiting decision.",
+            details={
+                "analysis_run_id": str(analysis_run_id),
+                "current_run_id": str(current_run.id) if current_run is not None else None,
+            },
+        )
+
+    cleaned_comments = comments.strip() if comments is not None else ""
+    if len(cleaned_comments) > MAX_COMMENTS:
+        raise ValidationFailedError(
+            f"comments must be at most {MAX_COMMENTS} characters.",
+            details={"field": "comments"},
+        )
+
+    _, spec = await get_profile_by_id(db, current_run.policy_profile_id)
+    if (
+        current_run.risk_tier is not None
+        and current_run.risk_tier >= spec.review.comments_required_from_tier
+        and not cleaned_comments
+    ):
+        raise CommentsRequiredError(
+            f"Comments are required for risk tier {current_run.risk_tier} "
+            f"(>= {spec.review.comments_required_from_tier}).",
+            details={
+                "field": "comments",
+                "risk_tier": current_run.risk_tier,
+                "required_from_tier": spec.review.comments_required_from_tier,
+            },
+        )
+
+    resume_payload: dict[str, object] = {
+        "decision": str(decision),
+        "comments": cleaned_comments or None,
+        "reviewer_id": str(reviewer.id),
+    }
+    enqueue_decision_resume(current_run.id, resume_payload)
+    return {
+        "status": "ACCEPTED",
+        "application_id": str(app_row.id),
+        "expected_status": str(RESULTING_STATUS[decision]),
+    }

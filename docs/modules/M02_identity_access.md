@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE (`BOOTSTRAP_ADMIN_API_KEY` + `reviewers` RBAC live; legacy `ADMIN_API_KEY` retained optional in config until P1-14) | 0 (P0-03) | `app/api/deps.py`, `migrations/versions/20261201_1845_add_reviewers.py`, `app/repositories/reviewers_repo.py`, `app/services/reviewer_service.py`, `app/api/routers/admin.py` |
+| DONE (`BOOTSTRAP_ADMIN_API_KEY`, `reviewers` RBAC, and `GET /auth/me` live; legacy `ADMIN_API_KEY` retained optional in config until P1-14) | 0 (P0-03) + 1 (FQ-1) | `app/api/deps.py`, `migrations/versions/20261201_1845_add_reviewers.py`, `app/repositories/reviewers_repo.py`, `app/services/reviewer_service.py`, `app/api/routers/admin.py`, `app/api/routers/auth.py` |
 
 ## 1. Purpose
 Know **who** is calling (so audit records name a real person or system) and enforce **what** they may do.
@@ -53,6 +53,7 @@ On startup, if there is no active ADMIN and `BOOTSTRAP_ADMIN_API_KEY` is set (mi
 | `rotate_key(db, actor, reviewer_id) -> plaintext_key` | Old key invalid immediately; audit `API_KEY_ROTATED` |
 | `deactivate(db, actor, reviewer_id)` | Sets inactive; cannot deactivate the last active admin (`ERR_INVALID_STATE`); audit `REVIEWER_DEACTIVATED` |
 | `authenticate(db, key) -> Reviewer` | As 4.1 |
+| `serialize_reviewer(reviewer) -> dict` | Safe public JSON profile for admin list endpoints and `GET /api/v1/auth/me` (no key fields) |
 
 ### 4.6 Logging/audit rules
 Never log keys or hashes. Log reviewer id and role on authentication failures at WARNING with request id (no key prefix either).

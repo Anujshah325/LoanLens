@@ -182,6 +182,19 @@ async def get_latest_run_for_application(
     return result.scalar_one_or_none()
 
 
+async def list_runs_for_application(
+    db: AsyncSession, application_id: uuid.UUID
+) -> list[AnalysisRun]:
+    """List all AnalysisRun rows for an application ordered newest first."""
+    stmt = (
+        select(AnalysisRun)
+        .where(AnalysisRun.application_id == application_id)
+        .order_by(AnalysisRun.started_at.desc())
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
 async def insert_analysis_metrics(
     db: AsyncSession, metrics: list[AnalysisMetric]
 ) -> list[AnalysisMetric]:

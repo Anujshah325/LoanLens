@@ -8,12 +8,28 @@
 | Item | Value |
 |---|---|
 | Current phase | **Phase 1 — Core Value** (in progress) |
-| **NEXT task** | **P1-12** Decision, review package, memo v1 — M13 ([ROADMAP.md](ROADMAP.md#p1-12-decision-review-package-memo-v1-m--m13)) |
-| Then | P1-13 → P1-09 → P1-10 → P1-11 → P1-12 → P1-13 → P1-15 → P1-14 |
-| Verified baseline | `uv run pytest` → **651 passed, 32 skipped, 1 warning** (2026-12-03, after P1-11). The 32 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_workflow_postgres.py` (6), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1)); with `TEST_DATABASE_URL` set → **683 passed**. |
-| Last updated | 2026-12-03 — P1-11 implemented and verified (Claude) |
+| **NEXT task** | **P1-13** Evaluation harness v1 — M15 ([ROADMAP.md](ROADMAP.md#p1-13-evaluation-harness-v1-m--m15)) |
+| Then | P1-13 → P1-15 → P1-14 |
+| Verified baseline | `uv run pytest` → **678 passed, 32 skipped, 1 warning** (2026-12-04, after FQ-1 + P1-12). The 32 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_workflow_postgres.py` (6), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1); require `TEST_DATABASE_URL`, not run in this environment). |
+| Last updated | 2026-12-04 — FQ-1 + P1-12 implemented and verified |
 
 ## In progress / handoff notes
+
+**FQ-1 + P1-12 handoff notes (2026-12-04):**
+- Built:
+  - `GET /api/v1/auth/me` (`app/api/routers/auth.py`) reusing shared `serialize_reviewer()` in `app/services/reviewer_service.py` (also shared by `app/api/routers/admin.py`).
+  - `app/repositories/analysis_repo.py` (`list_runs_for_application`) and `app/repositories/transactions_repo.py` (`list_classified_transactions_page` with left join + keyset cursor pagination).
+  - `app/services/memo.py` (deterministic Credit Memo v1 Markdown renderer with Indian `Decimal` currency formatting, `CRITICAL -> LOW` findings + citations, `hash_memo_markdown`, `persist_credit_memo`).
+  - `app/services/review_package.py` (`build_manifest_view`, `get_review_package_payload`, `get_manifest_payload`, `get_metrics_payload`, `get_findings_payload`, `get_transactions_payload`, `get_page_evidence_payload`, `get_memo_payload`, `generate_and_save_run_memo`; all read endpoints support `?analysis_run_id=`).
+  - `app/services/webhooks.py` + `app/tasks/webhooks.py` (`loanlens.webhooks.deliver` Celery task with `X-LoanLens-Signature: sha256=<hmac>`, 10 s timeout, retries `(30, 120, 600)`s; registered in `app/worker.py`).
+  - `app/services/decision_service.py` (`submit_decision` validating `IN_REVIEW`, D-024 creator SoD, `ERR_STALE_ANALYSIS` 409, `ERR_COMMENTS_REQUIRED` 422, enqueuing `RESUME_ANALYSIS_TASK` -> `202 Accepted`; Final memo persisted inside `db.begin_nested()` on `record_decision` with `memo_hash` recorded in `DECISION_RECORDED`).
+  - `app/api/routers/reviews.py` mounted in `app/main.py` (`RATE_LIMIT_DECISION = "30/minute"` in `app/core/config.py`).
+  - Wired Draft memo savepoint + post-commit `IN_REVIEW` webhook in `app/services/analysis_service.py`, plus post-commit `FAILED` webhooks in `analysis_service.fail_run` and `ingestion_service._fail`. Removed unused `_emit_status_webhook` from `app/services/application_service.py` and added `comments` to `DecisionSummary`.
+- Verified:
+  - `tests/unit/test_memo.py` (4), `tests/unit/test_webhooks.py` (4), `tests/unit/test_review_package.py` (5), `tests/integration/test_reviews_and_auth_api.py` (15), plus full suite `uv run pytest -q` (`678 passed, 32 skipped, 1 warning`) and `uv run ruff check` on all new/modified modules.
+- **Not verified in this environment:** 32 `@pytest.mark.postgres` integration tests (skipped because `TEST_DATABASE_URL` is not set).
+- **For P1-13 (M15):** synthetic ground truth + M06/M07/M08/M09/M11 pipeline metrics are ready to score; remember to ask user approval before spending paid LLM tokens on SC-4 if enabled.
+_Nothing half-done._
 
 **P1-11 handoff notes (2026-12-03, Claude):**
 - Built: `app/services/analysis_graph.py` (graph v2), `app/services/analysis_service.py` (run lifecycle + node work), `app/tasks/workflow.py` (`run_analysis`, `resume_analysis`), `app/services/decision_service.py` (decision core). Details in M12 §7a.
@@ -258,6 +274,13 @@ Things the next agent should know:
 ## Done
 | Date | Task | Summary |
 |---|---|---|
+| 2026-12-04 | FQ-1 + P1-12 | Caller identity endpoint (`GET /api/v1/auth/me`) + Decisions, Review Package, Credit Memo v1 & Signed Webhooks (M02, M13):
+- `app/api/routers/auth.py` + `serialize_reviewer()` in `app/services/reviewer_service.py` (shared with `admin.py`);
+- `app/api/routers/reviews.py` + `app/services/review_package.py`: `/applications/{id}/{review,manifest,metrics,findings,transactions,pages/{page_number},memo,decision}` with `?analysis_run_id=`, keyset cursor pagination, strict Pydantic `DecisionSubmitRequest`, `RATE_LIMIT_DECISION="30/minute"`;
+- `app/services/memo.py`: deterministic Markdown Credit Memo v1 (Indian `Decimal` INR formatting, zero LLM numbers, citations, Draft on `evaluate_policy`, Final `version + 1` on `record_decision`, `memo_hash` in `DECISION_RECORDED` audit event);
+- `app/services/decision_service.py`: `submit_decision` enforcing D-024 SoD, `IN_REVIEW`, `ERR_STALE_ANALYSIS` (409), `ERR_COMMENTS_REQUIRED` (422), Celery `resume_analysis` enqueue -> `202 Accepted`;
+- `app/services/webhooks.py` + `app/tasks/webhooks.py`: HMAC-SHA256 signed Celery webhooks (`10s` timeout, `30/120/600`s retries) dispatched after commit on `IN_REVIEW`, `REFERRED_FOR_SANCTION`, `REJECTED`, `FAILED`;
+- tests: `test_memo.py` (4), `test_webhooks.py` (4), `test_review_package.py` (5), `test_reviews_and_auth_api.py` (15); full suite `678 passed, 32 skipped`. |
 | 2026-12-03 | P1-11 | Workflow v2 (M12):
 - LangGraph graph with linear nodes, supersede exits, a SYSTEM finding per failed analysis node, and human gate via `interrupt()`;
 - run lifecycle (`start_analysis_run`, pinned profile, `fail_run`);

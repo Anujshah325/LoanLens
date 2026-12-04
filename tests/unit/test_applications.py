@@ -33,11 +33,7 @@ from app.repositories.decisions_repo import Decision
 from app.repositories.reviewers_repo import Reviewer
 from app.repositories.submissions_repo import Submission
 from app.services import application_service
-from app.services.application_service import (
-    ALLOWED_TRANSITIONS,
-    _emit_status_webhook,
-    transition,
-)
+from app.services.application_service import ALLOWED_TRANSITIONS, transition
 from app.services.audit_service import Actor
 
 
@@ -783,23 +779,3 @@ def _patch_app_lookups(app_row: LoanApplication):
             patch(f"app.services.application_service.{name}", AsyncMock(return_value=app_row))
         )
     return stack
-
-
-@pytest.mark.asyncio
-async def test_emit_status_webhook_signs_and_never_raises():
-    app_row = _make_app_row(created_by=uuid.uuid4(), status=ApplicationStatus.IN_REVIEW)
-    mock_post = AsyncMock(side_effect=RuntimeError("network down"))
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=MagicMock(post=mock_post))
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-
-    with (
-        patch.object(application_service.settings, "WEBHOOK_URL", "https://hooks.example.com/ll"),
-        patch.object(application_service.settings, "WEBHOOK_SECRET", "top-secret"),
-        patch("httpx.AsyncClient", return_value=mock_client),
-    ):
-        await _emit_status_webhook(app_row, risk_tier=2)
-
-    mock_post.assert_awaited_once()
-    headers = mock_post.call_args.kwargs["headers"]
-    assert headers["X-LoanLens-Signature"].startswith("sha256=")

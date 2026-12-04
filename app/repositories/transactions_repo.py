@@ -21,7 +21,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     delete,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -166,6 +168,64 @@ async def list_classifications_for_run(
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def list_classified_transactions_page(
+    db: AsyncSession,
+    *,
+    submission_id: uuid.UUID,
+    analysis_run_id: uuid.UUID,
+    category: str | None = None,
+    direction: str | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    limit: int = 50,
+    cursor_txn_date: date | None = None,
+    cursor_row_index: int | None = None,
+) -> list[tuple[BankTransaction, TransactionClassification | None]]:
+    """List bank transactions paired with per-run classification and cursor pagination."""
+    stmt = (
+        select(BankTransaction, TransactionClassification)
+        .outerjoin(
+            TransactionClassification,
+            and_(
+                TransactionClassification.transaction_id == BankTransaction.id,
+                TransactionClassification.analysis_run_id == analysis_run_id,
+            ),
+        )
+        .where(BankTransaction.submission_id == submission_id)
+    )
+    if direction is not None:
+        stmt = stmt.where(BankTransaction.direction == direction)
+    if from_date is not None:
+        stmt = stmt.where(BankTransaction.txn_date >= from_date)
+    if to_date is not None:
+        stmt = stmt.where(BankTransaction.txn_date <= to_date)
+    if category is not None:
+        if category == "UNCLASSIFIED":
+            stmt = stmt.where(
+                or_(
+                    TransactionClassification.category == "UNCLASSIFIED",
+                    TransactionClassification.id.is_(None),
+                )
+            )
+        else:
+            stmt = stmt.where(TransactionClassification.category == category)
+    if cursor_txn_date is not None and cursor_row_index is not None:
+        stmt = stmt.where(
+            or_(
+                BankTransaction.txn_date > cursor_txn_date,
+                and_(
+                    BankTransaction.txn_date == cursor_txn_date,
+                    BankTransaction.row_index > cursor_row_index,
+                ),
+            )
+        )
+    stmt = stmt.order_by(BankTransaction.txn_date.asc(), BankTransaction.row_index.asc()).limit(
+        limit
+    )
+    result = await db.execute(stmt)
+    return list(result.all())
 
 
 async def replace_document_transactions(

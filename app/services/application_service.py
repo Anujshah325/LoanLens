@@ -5,9 +5,6 @@ M03 Loan Applications service: creation, declared validation, policy ticket/tenu
 checks, lifecycle state machine, read models, patching, and retry.
 """
 
-import hashlib
-import hmac
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -17,7 +14,6 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.errors import (
     DuplicateExternalRefError,
     InvalidStateError,
@@ -130,6 +126,7 @@ def _to_application_view(
             decision=decision.decision,
             reviewer_id=decision.reviewer_id,
             decided_at=decision.decided_at,
+            comments=decision.comments,
         )
         if decision is not None
         and app_row.status
@@ -236,42 +233,6 @@ def _check_visibility(app_row: LoanApplication | None, reviewer: Reviewer) -> Lo
     if reviewer.role == str(ReviewerRole.INTAKE) and app_row.created_by != reviewer.id:
         raise NotFoundError("Application not found.")
     return app_row
-
-
-async def _emit_status_webhook(
-    app_row: LoanApplication,
-    *,
-    risk_tier: int | None = None,
-) -> None:
-    """Best-effort webhook notification when application enters a key status (M03 §4.3)."""
-    if not settings.WEBHOOK_URL:
-        return
-    import httpx
-
-    payload = {
-        "event": "APPLICATION_STATUS_CHANGED",
-        "application_id": str(app_row.id),
-        "external_ref": app_row.external_ref,
-        "status": app_row.status,
-        "risk_tier": risk_tier,
-        "occurred_at": datetime.now(UTC).isoformat(),
-    }
-    body_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    if settings.WEBHOOK_SECRET:
-        sig = hmac.new(
-            settings.WEBHOOK_SECRET.encode("utf-8"), body_bytes, hashlib.sha256
-        ).hexdigest()
-        headers["X-LoanLens-Signature"] = f"sha256={sig}"
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(settings.WEBHOOK_URL, content=body_bytes, headers=headers)
-    except Exception:
-        logger.warning(
-            "Webhook delivery failed for application %s status %s",
-            app_row.id,
-            app_row.status,
-        )
 
 
 async def transition(

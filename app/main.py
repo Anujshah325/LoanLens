@@ -35,6 +35,7 @@ from sqlalchemy import text
 from app.api.errors import register_error_handlers
 from app.api.routers.admin import router as admin_router
 from app.api.routers.audit import router as audit_v2_router
+from app.api.routers.auth import router as auth_router
 from app.api.routes import router
 from app.core.database import init_db, AsyncSessionLocal
 from app.core.config import settings
@@ -46,6 +47,7 @@ from app.engine.policy import PolicyValidationError
 from app.services.policy_service import load_profiles_from_dir, sync_profiles
 from app.api.routers.policies import router as policies_router
 from app.api.routers.applications import router as applications_router
+from app.api.routers.reviews import router as reviews_router
 from app.api.routers.submissions import router as submissions_router
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.memory import MemorySaver
@@ -176,8 +178,10 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 app.include_router(audit_v2_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(auth_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
 app.include_router(applications_router, prefix="/api/v1")
+app.include_router(reviews_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
 
 

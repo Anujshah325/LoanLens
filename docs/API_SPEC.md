@@ -9,6 +9,7 @@
 | Endpoint group | ADMIN | UNDERWRITER | INTAKE |
 |---|---|---|---|
 | Health/ready | public | public | public |
+| Caller identity (`/auth/me`) | ✔ | ✔ | ✔ |
 | Create/list/read applications | ✔ | read only | ✔ (create, read own) |
 | Submissions (upload, complete, list) | ✔ | read only | ✔ |
 | Review package, manifest, transactions, metrics, findings, memo | ✔ | ✔ | — |
@@ -122,9 +123,10 @@ All take optional `?analysis_run_id=` (default: current run of the latest submis
 | GET | `/policies` | active profiles: key, version, name, ticket range, tenure range, required documents |
 | GET | `/policies/{profile_key}` | full active profile content + hash; `?version=` for older. Unknown key/version → **404** `ERR_NOT_FOUND` (D-034) |
 
-### 2.8 Admin (M02)
+### 2.8 Auth & Admin (M02)
 | Method | Path | Body / returns |
 |---|---|---|
+| GET | `/auth/me` | authenticated reviewer profile (`id`, `display_name`, `email`, `role`, `is_active`, timestamps; never keys) |
 | POST | `/admin/reviewers` | `{display_name, email?, role}` → `201` with `api_key` **shown once** |
 | GET | `/admin/reviewers` | list (never keys) |
 | POST | `/admin/reviewers/{id}/rotate-key` | → new key shown once; old key invalid immediately |

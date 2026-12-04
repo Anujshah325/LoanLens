@@ -46,6 +46,7 @@ from app.repositories.submissions_repo import (
 )
 from app.services.application_service import ALLOWED_TRANSITIONS, transition
 from app.services.audit_service import Actor, append_event
+from app.services.webhooks import enqueue_status_webhook
 from app.splitter.types import LocalSubmissionFile
 
 __all__ = ["LocalSubmissionFile", "PipelineResult", "ingest_submission", "mark_failed"]
@@ -241,13 +242,22 @@ async def _fail(
         application_id=sub.application_id,
         payload={"submission_id": str(sub.id), "failure_code": code},
     )
+    transitioned = False
     if app_row is not None and ApplicationStatus.FAILED in ALLOWED_TRANSITIONS.get(
         ApplicationStatus(app_row.status), set()
     ):
-        await transition(
+        app_row = await transition(
             db, sub.application_id, ApplicationStatus.FAILED, actor=ACTOR, reason=code
         )
+        transitioned = True
     await db.commit()
+    if transitioned and app_row is not None:
+        enqueue_status_webhook(
+            application_id=sub.application_id,
+            external_ref=app_row.external_ref,
+            status=str(ApplicationStatus.FAILED),
+            risk_tier=None,
+        )
     logger.warning(
         "Submission %s failed: %s (%s)",
         sub.id,

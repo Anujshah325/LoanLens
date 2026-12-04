@@ -292,3 +292,19 @@ def check_segregation_of_duties(
         raise ForbiddenError(
             "Segregation of duties violation: the creator of an application cannot decide it."
         )
+
+
+def serialize_reviewer(reviewer: Reviewer) -> dict[str, object]:
+    """Serialize a Reviewer ORM instance for safe public/API responses (no key hashes)."""
+    return {
+        "id": str(reviewer.id),
+        "display_name": reviewer.display_name,
+        "email": reviewer.email,
+        "role": reviewer.role,
+        "is_active": reviewer.is_active,
+        "created_at": reviewer.created_at.isoformat(),
+        "last_used_at": reviewer.last_used_at.isoformat() if reviewer.last_used_at else None,
+        "deactivated_at": (
+            reviewer.deactivated_at.isoformat() if reviewer.deactivated_at else None
+        ),
+    }

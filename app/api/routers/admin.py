@@ -24,6 +24,7 @@ from app.services.reviewer_service import (
     deactivate_reviewer,
     get_reviewers_page,
     rotate_key,
+    serialize_reviewer,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -35,21 +36,6 @@ class CreateReviewerRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     email: str | None = Field(default=None, max_length=320)
     role: ReviewerRole
-
-
-def _serialize_reviewer(reviewer: Reviewer) -> dict:
-    return {
-        "id": str(reviewer.id),
-        "display_name": reviewer.display_name,
-        "email": reviewer.email,
-        "role": reviewer.role,
-        "is_active": reviewer.is_active,
-        "created_at": reviewer.created_at.isoformat(),
-        "last_used_at": reviewer.last_used_at.isoformat() if reviewer.last_used_at else None,
-        "deactivated_at": (
-            reviewer.deactivated_at.isoformat() if reviewer.deactivated_at else None
-        ),
-    }
 
 
 def _parse_cursor(cursor: str | None) -> tuple[datetime | None, uuid.UUID | None]:
@@ -78,7 +64,7 @@ async def admin_create_reviewer(
         email=body.email,
         role=body.role,
     )
-    return {**_serialize_reviewer(reviewer), "api_key": plaintext_key}
+    return {**serialize_reviewer(reviewer), "api_key": plaintext_key}
 
 
 @router.get("/reviewers")
@@ -96,7 +82,7 @@ async def admin_list_reviewers(
         db, limit=limit, cursor_created_at=cursor_ts, cursor_id=cursor_id
     )
     return {
-        "items": [_serialize_reviewer(r) for r in rows],
+        "items": [serialize_reviewer(r) for r in rows],
         "next_cursor": next_cursor,
     }
 
@@ -115,7 +101,7 @@ async def admin_rotate_reviewer_key(
         actor=Actor.reviewer(actor_reviewer.id),
         reviewer_id=reviewer_id,
     )
-    return {**_serialize_reviewer(reviewer), "api_key": plaintext_key}
+    return {**serialize_reviewer(reviewer), "api_key": plaintext_key}
 
 
 @router.post("/reviewers/{reviewer_id}/deactivate")
@@ -132,4 +118,4 @@ async def admin_deactivate_reviewer(
         actor=Actor.reviewer(actor_reviewer.id),
         reviewer_id=reviewer_id,
     )
-    return _serialize_reviewer(reviewer)
+    return serialize_reviewer(reviewer)

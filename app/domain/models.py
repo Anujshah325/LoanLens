@@ -303,6 +303,7 @@ class DecisionSummary(DomainModel):
     decision: DecisionType
     reviewer_id: uuid.UUID
     decided_at: datetime
+    comments: str | None = None
 
 
 class ApplicationView(DomainModel):

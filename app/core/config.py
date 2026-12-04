@@ -116,6 +116,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_CREATE_APPLICATION: str = "30/minute"
     RATE_LIMIT_UPLOAD: str = "20/minute"
     RATE_LIMIT_COMPLETE: str = "20/minute"
+    RATE_LIMIT_DECISION: str = "30/minute"
     RATE_LIMIT_READ: str = "120/minute"
 
     # --- S3 / MinIO Configuration ---
