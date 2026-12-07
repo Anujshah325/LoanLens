@@ -1,0 +1,17 @@
+# CI regression gate (docs/EVALUATION_PLAN.md EV-07).
+# Applied to the stub-mode eval of the fixed 12-case ci_v1 dataset.
+# Values are exact decimal fractions (0.98 = 98%), compared with Decimal.
+#
+# floors:    the SC metric must be >= this value (invariants: these never regress).
+# max_drop:  the SC metric may fall at most this far below eval/baseline_ci.json.
+# required:  metrics that must be present (not N/A) or the gate fails.
+floors:
+  SC-3: "0.98"
+  SC-7: "1.00"
+  SC-8: "1.00"
+  SC-9: "1.00"
+max_drop:
+  SC-2: "0.03"
+  SC-5: "0.05"
+  SC-6: "0.03"
+required: [SC-2, SC-3, SC-5, SC-6, SC-7, SC-8, SC-9]

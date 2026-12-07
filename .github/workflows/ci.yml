@@ -1,0 +1,102 @@
+name: CI
+
+# Continuous Integration only: nothing here deploys. Synthetic data only (R-17); no API keys
+# are used, the LLM runs in stub mode.
+on:
+  pull_request:
+  push:
+    branches: [master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: loanlens_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d loanlens_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/loanlens_test
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: loanlens_test
+      POSTGRES_SSL: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check app eval synth migrations tests
+      - name: Tests (unit + Postgres integration)
+        run: uv run pytest -q
+      - name: Migrations match models
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
+  eval-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: backend
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: loanlens_eval_test
+      POSTGRES_SSL: disable
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: loanlens_eval_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d loanlens_eval_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Generate the fixed ci_v1 dataset
+        run: >
+          uv run python -m synth.generate --split ci --seed 300001 --count 12 --name ci_v1
+      - name: Run the evaluation (stub LLM, real database)
+        run: >
+          uv run python -m eval.run --dataset synth/output/ci_v1 --llm stub --tag ci
+          --eval-db-url postgresql+psycopg://test:test@localhost:5432/loanlens_eval_test
+          --schema eval_ci --reports-dir eval-report
+      - name: Regression gate
+        run: uv run python -m eval.gate eval-report/*_ci_v1.json
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: eval-report/
