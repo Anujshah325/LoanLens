@@ -1,0 +1,221 @@
+{
+  "metadata": {
+    "dataset_name": "vision_v1",
+    "dataset_path": "synth\\output\\vision_v1",
+    "db_backed": false,
+    "generated_at": "2026-12-04T19:56:44.900546+00:00",
+    "git_commit": "1643191",
+    "llm_mode": "real",
+    "llm_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "llm_provider": "nvidia",
+    "policy_hash": "c63675855223ffd83040c8fdac623da210f38d9046f4eab541821139f15d125b",
+    "policy_profile_key": "working_capital_small",
+    "policy_version": "1.0.0",
+    "prompt_versions": {
+      "classifier": "v1.0.0",
+      "column_mapper": "v1.0.0",
+      "splitter": "v1.0.0",
+      "vision": "v1.0.0"
+    },
+    "tag": "vision-live-3-fixed",
+    "upload_mode": "combined"
+  },
+  "summary": {
+    "case_count": 3,
+    "confusion_matrix": {
+      "EMI_REPAYMENT": {
+        "EMI_REPAYMENT": 9
+      },
+      "OPERATING_REVENUE": {
+        "OPERATING_REVENUE": 67
+      },
+      "RENT_UTILITIES": {
+        "RENT_UTILITIES": 9
+      },
+      "SALARY_PAYROLL": {
+        "SALARY_PAYROLL": 9
+      },
+      "SUPPLIER_PAYMENT": {
+        "SUPPLIER_PAYMENT": 27
+      }
+    },
+    "extras": {
+      "audit_chain_intact": null,
+      "audit_tamper_detected": null,
+      "emi_detection_match_rate": "1.0000",
+      "finding_precision_excluding_phase2_missing_docs": "1.0000",
+      "label_verification_false_alarm": null,
+      "label_verification_recall": null,
+      "verified_revenue_within_0_5_pct": "1.0000"
+    },
+    "per_label": {
+      "EMI_REPAYMENT": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 9
+      },
+      "OPERATING_REVENUE": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 67
+      },
+      "RENT_UTILITIES": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 9
+      },
+      "SALARY_PAYROLL": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 9
+      },
+      "SUPPLIER_PAYMENT": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 27
+      }
+    },
+    "per_persona": {
+      "CLEAN": {
+        "cases": 3,
+        "finding_precision": "0.5000",
+        "human_gate_rate": "1.0000",
+        "planted_recall": null
+      }
+    },
+    "sc_results": [
+      {
+        "actual": "72.615",
+        "id": "SC-1",
+        "measure": "Time to IN_REVIEW (p95s / target < 600s)",
+        "passed": true,
+        "target": "< 600.0"
+      },
+      {
+        "actual": null,
+        "id": "SC-2",
+        "measure": "Page classification accuracy",
+        "passed": null,
+        "target": ">= 0.9700"
+      },
+      {
+        "actual": null,
+        "id": "SC-3",
+        "measure": "Balance pass rate (held-out layouts)",
+        "passed": null,
+        "target": ">= 0.9800"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-4",
+        "measure": "Transaction classification accuracy",
+        "passed": true,
+        "target": ">= 0.9500"
+      },
+      {
+        "actual": null,
+        "id": "SC-5",
+        "measure": "Planted anomaly recall",
+        "passed": null,
+        "target": ">= 0.9000"
+      },
+      {
+        "actual": "0.5000",
+        "id": "SC-6",
+        "measure": "Finding precision (all Phase-1 findings)",
+        "passed": false,
+        "target": ">= 0.8000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-7",
+        "measure": "Citation validity",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-8",
+        "measure": "Code-computed memo numbers",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-9",
+        "measure": "Human gate coverage",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": null,
+        "id": "SC-10",
+        "measure": "Audit chain integrity (+ tamper test)",
+        "passed": null,
+        "target": "1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-11",
+        "measure": "Vision transcription balance pass rate",
+        "passed": true,
+        "target": ">= 0.9500"
+      }
+    ],
+    "timing": {
+      "mean_seconds": "59.080",
+      "p50_seconds": "54.904",
+      "p95_seconds": "72.615"
+    },
+    "worst_errors": [
+      {
+        "case_id": "case_0001",
+        "error_score": 2,
+        "false_positives": [
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED"
+        ],
+        "invalid_citations": [],
+        "layout": "L1",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "CLEAN"
+        ],
+        "txn_misses": 0
+      },
+      {
+        "case_id": "case_0002",
+        "error_score": 2,
+        "false_positives": [
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED"
+        ],
+        "invalid_citations": [],
+        "layout": "L2",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "CLEAN"
+        ],
+        "txn_misses": 0
+      },
+      {
+        "case_id": "case_0003",
+        "error_score": 2,
+        "false_positives": [
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED"
+        ],
+        "invalid_citations": [],
+        "layout": "L3",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "CLEAN"
+        ],
+        "txn_misses": 0
+      }
+    ]
+  }
+}

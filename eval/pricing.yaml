@@ -1,0 +1,24 @@
+# LLM prices used by the evaluation harness to turn token counts into ₹ per application
+# (docs/EVALUATION_PLAN.md EV-02, D-068).
+#
+# - Prices are USD per 1,000,000 tokens, written as strings (Decimal maths, no floats).
+# - A model with a null price is reported as "unpriced": tokens are still counted, ₹ is not.
+# - VERIFY every value against the provider's pricing page before publishing numbers, then
+#   update `as_of`. The figures below are starting assumptions, not quotes.
+
+as_of: "2026-12-07"
+usd_inr: "85.00"  # assumption; set to the rate on the day you publish
+
+models:
+  gpt-4o:
+    input_usd_per_million: "2.50"
+    output_usd_per_million: "10.00"
+    note: "OpenAI list price at time of writing; verify."
+  gpt-4o-mini:
+    input_usd_per_million: "0.15"
+    output_usd_per_million: "0.60"
+    note: "OpenAI list price at time of writing; verify."
+  nvidia/nemotron-3.5-super-vl-120b-a12b:
+    input_usd_per_million: null
+    output_usd_per_million: null
+    note: "Free-tier credits on build.nvidia.com; no list price set. Fill in to price it."

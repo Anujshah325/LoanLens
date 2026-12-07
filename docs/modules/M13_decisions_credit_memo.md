@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED (legacy `resume` + logging-only `execute`) | 1 (P1-12); LLM narrative 4 (P4-01); webhooks hardening 4 (P4-03) | `app/services/decision_service.py`, `app/services/memo.py`, `app/services/review_package.py`, `app/services/webhooks.py`, `app/api/routers/reviews.py` |
+| DONE (P1-12; LLM narrative P4-01 & delivery log P4-03 in Phase 4) | 1 (P1-12); LLM narrative 4 (P4-01); webhooks hardening 4 (P4-03) | `app/services/decision_service.py`, `app/services/memo.py`, `app/services/review_package.py`, `app/services/webhooks.py`, `app/tasks/webhooks.py`, `app/api/routers/reviews.py` |
 
 ## 1. Purpose
 Give the underwriter one **review package**, accept their **decision** (APPROVE → `REFERRED_FOR_SANCTION`, REJECT → `REJECTED` — D-009), and produce a **credit memo** that records what was found and decided.
@@ -84,7 +84,7 @@ Numbers computed by LoanLens engine v{x}; AI used for: page classification fallb
 Phase 4 (P4-01) — LLM writes the **Summary narrative** paragraph only, from a fact sheet of keys; placeholders like `{{metric:verified_monthly_revenue}}` are substituted by code; a check rejects any digit sequences in the LLM text that are not placeholders.
 
 ### 4.4 Webhooks (`webhooks.py`)
-On status changes to `IN_REVIEW`, `REFERRED_FOR_SANCTION`, `REJECTED`, `FAILED` (called from M03 `transition`): if `WEBHOOK_URL` set, enqueue `loanlens.webhooks.deliver(event)` — body per API_SPEC §2.9, header `X-LoanLens-Signature: sha256=<hmac>`, timeout 10 s, 3 retries (30 s, 2 min, 10 min). Never blocks or fails the workflow; failures logged. Delivery log table is P4-03.
+On status changes to `IN_REVIEW`, `REFERRED_FOR_SANCTION`, `REJECTED`, `FAILED` (enqueued after commit from `evaluate_policy`, `record_decision`, `fail_run`, and `ingestion_service._fail`): if `WEBHOOK_URL` is set, enqueue `loanlens.webhooks.deliver(event)` — body per API_SPEC §2.9, header `X-LoanLens-Signature: sha256=<hmac>`, timeout 10 s, 3 retries (30 s, 2 min, 10 min). Never blocks or fails the workflow; failures logged. Delivery log table is P4-03.
 
 ## 5. Configuration
 `WEBHOOK_URL`, `WEBHOOK_SECRET`; profile `review.comments_required_from_tier`.

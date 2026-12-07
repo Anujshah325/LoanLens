@@ -14,6 +14,7 @@ across multiple services.
 """
 import uuid
 from contextvars import ContextVar
+
 from starlette.middleware.base import BaseHTTPMiddleware
 
 # Module-level ContextVar — readable from any coroutine in the same request context.

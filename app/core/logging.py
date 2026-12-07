@@ -24,7 +24,9 @@ Usage:
 """
 import logging
 import os
+
 from pythonjsonlogger.json import JsonFormatter
+
 from app.core.middleware import get_request_id
 
 

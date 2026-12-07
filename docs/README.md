@@ -21,6 +21,7 @@ LoanLens is a backend platform for **lenders** that make loans to small business
 | 5 | [CODING_STANDARDS.md](CODING_STANDARDS.md) | How code must be written: naming, structure, typing, tests, LLM usage | Yes, before coding |
 | 6 | [CURRENT_STATE.md](CURRENT_STATE.md) | What the code does **today**, file by file, plus the known-bug list | Yes, before coding |
 | 7 | [ROADMAP.md](ROADMAP.md) | Phases and numbered tasks, with acceptance criteria | Yes, before coding |
+| 7a | [EVALUATION_PLAN.md](EVALUATION_PLAN.md) | Proposed plan (`EV-01`–`EV-10`) to make accuracy, cost and latency numbers credible | When working on evaluation |
 | 8 | [DATA_MODEL.md](DATA_MODEL.md) | Every target table, column, enum and state machine | When touching data |
 | 9 | [API_SPEC.md](API_SPEC.md) | Every target endpoint, request, response and error | When touching the API |
 | 10 | [modules/](modules/) | One detailed spec per module (M01–M16) | The module(s) your task touches |

@@ -1,74 +1,66 @@
-from dotenv import load_dotenv
-load_dotenv()
+"""
+app/main.py
+-----------
+LoanLens FastAPI application: lifespan (policy validation, DB, admin bootstrap, checkpointer),
+middleware, routers and health probes.
+"""
 
-import sys
+import app.core.bootstrap  # noqa: F401  (must run first: .env, UTF-8 console, Windows fixes)
+
+# isort: split
 import asyncio
-import platform
-
-sys.stdout.reconfigure(encoding='utf-8')
-
-if sys.platform == "win32":
-    # Python 3.13's platform module can hang indefinitely querying WMI on some
-    # Windows configurations. SQLAlchemy and Boto3 trigger this, freezing startup.
-    # We monkeypatch platform.uname directly to bypass WMI completely.
-    # Prevent MLFlow UnicodeEncodeError when printing emojis to Windows console
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding='utf-8')
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(encoding='utf-8')
-
-    import collections
-    uname_result = collections.namedtuple('uname_result', ['system', 'node', 'release', 'version', 'machine', 'processor'])
-    platform.uname = lambda: uname_result('Windows', 'DESKTOP', '10', '10.0.19041', 'AMD64', 'AMD64')
-    platform.system = lambda: 'Windows'
-    platform.machine = lambda: 'AMD64'
-    platform.win32_ver = lambda *args, **kwargs: ('10', '10.0.19041', 'SP0', 'Multiprocessor Free')
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from contextlib import asynccontextmanager
-import logging
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
+
 from app.api.errors import register_error_handlers
 from app.api.routers.admin import router as admin_router
+from app.api.routers.applications import router as applications_router
 from app.api.routers.audit import router as audit_v2_router
-from app.api.routes import router
-from app.core.database import init_db, AsyncSessionLocal
+from app.api.routers.auth import router as auth_router
+from app.api.routers.policies import router as policies_router
+from app.api.routers.reviews import router as reviews_router
+from app.api.routers.submissions import router as submissions_router
+from app.core.cleanup import run_cleanup
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal, init_db
+from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
 from app.core.rate_limit import limiter
 from app.core.storage import check_storage_ready
-from app.services.reviewer_service import bootstrap_admin_if_needed
 from app.engine.policy import PolicyValidationError
 from app.services.policy_service import load_profiles_from_dir, sync_profiles
-from app.api.routers.policies import router as policies_router
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langgraph.checkpoint.memory import MemorySaver
-from app.services.workflow import initialize_graph
-
-from app.core.logging import configure_logging
-from app.core.cleanup import run_cleanup
+from app.services.reviewer_service import bootstrap_admin_if_needed
 
 configure_logging()
 logger = logging.getLogger(__name__)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    import asyncio
     print("[startup] Cleaning stale uploads...", flush=True)
     loop = asyncio.get_event_loop()
     await loop.run_in_executor(None, run_cleanup)
 
     # S3 bucket connectivity check runs in a thread to avoid blocking startup.
     from app.core.storage import ensure_bucket_exists
+
     print("[startup] Checking S3 bucket connectivity...", flush=True)
     try:
         await asyncio.wait_for(loop.run_in_executor(None, ensure_bucket_exists), timeout=10.0)
-    except asyncio.TimeoutError:
-        print("[startup WARNING] S3 bucket check timed out. Uploads may fail if credentials are wrong.", flush=True)
+    except TimeoutError:
+        print(
+            "[startup WARNING] S3 bucket check timed out. "
+            "Uploads may fail if credentials are wrong.",
+            flush=True,
+        )
     except Exception as exc:
         print(f"[startup WARNING] S3 check: {exc}", flush=True)
 
@@ -109,7 +101,7 @@ async def lifespan(app: FastAPI):
     print("[startup] Initializing LangGraph checkpointer...", flush=True)
     try:
         from psycopg_pool import AsyncConnectionPool
-        
+
         # Explicitly set max_idle=240 (4 mins) to prevent Neon DB from silently dropping
         # idle TCP connections (which happens at 5 mins), causing SSL SYSCALL errors.
         async with AsyncConnectionPool(
@@ -118,14 +110,13 @@ async def lifespan(app: FastAPI):
             max_size=10,
             max_idle=30.0,
             max_lifetime=600.0,
-            kwargs={"autocommit": True}
+            kwargs={"autocommit": True},
         ) as pool:
             checkpointer = AsyncPostgresSaver(pool)
             await asyncio.wait_for(checkpointer.setup(), timeout=15.0)
             print("[startup] LangGraph checkpointer ready.", flush=True)
             app.state.checkpointer = checkpointer
             app.state.checkpointer_type = "AsyncPostgresSaver"
-            initialize_graph(checkpointer)
             yield
     except Exception as exc:
         if settings.APP_ENV not in {"dev", "test"}:
@@ -134,11 +125,14 @@ async def lifespan(app: FastAPI):
                 settings.APP_ENV,
             )
             raise
-        print(f"[startup WARNING] PostgreSQL checkpointer unavailable ({exc}). Using MemorySaver fallback.", flush=True)
+        print(
+            f"[startup WARNING] PostgreSQL checkpointer unavailable ({exc}). "
+            "Using MemorySaver fallback.",
+            flush=True,
+        )
         checkpointer = MemorySaver()
         app.state.checkpointer = checkpointer
         app.state.checkpointer_type = "MemorySaver"
-        initialize_graph(checkpointer)
         yield
 
     # Cleanup on shutdown
@@ -147,15 +141,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="LoanLens API",
-    description="MSME underwriting copilot for lenders: verifies declared loan application figures against borrower documents with deterministic calculations and a tamper-evident audit ledger.",
+    description=(
+        "MSME underwriting copilot for lenders: verifies declared loan application figures "
+        "against borrower documents with deterministic calculations and a tamper-evident "
+        "audit ledger."
+    ),
     version=settings.APP_VERSION,
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 app.state.checkpointer = None
 app.state.checkpointer_type = "uninitialized"
 
 # --- Middleware & exception handlers ---
-app.add_middleware(RequestIDMiddleware)   # Must be outermost — assigns ID before everything else.
+app.add_middleware(RequestIDMiddleware)  # Must be outermost — assigns ID before everything else.
 app.state.limiter = limiter
 register_error_handlers(app)
 app.add_middleware(SlowAPIMiddleware)
@@ -166,15 +164,18 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["X-API-Key", "X-Request-ID", "Content-Type"],
     expose_headers=["X-Request-ID"],
 )
 
-app.include_router(router, prefix="/api/v1")
 app.include_router(audit_v2_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(auth_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
+app.include_router(applications_router, prefix="/api/v1")
+app.include_router(reviews_router, prefix="/api/v1")
+app.include_router(submissions_router, prefix="/api/v1")
 
 
 @app.get("/health")

@@ -44,13 +44,28 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _database_url() -> str:
+    configured = config.attributes.get("sqlalchemy.url") or config.get_main_option("sqlalchemy.url")
+    return configured.strip() if configured and configured.strip() else settings.sync_database_url
+
+
+def _version_table_schema() -> str | None:
+    """
+    Schema for `alembic_version`. The eval harness migrates a dedicated schema whose
+    search_path also includes `public` (pgcrypto lives there); without pinning the version
+    table, Alembic would find `public.alembic_version` at head and create no eval tables.
+    """
+    return config.attributes.get("version_table_schema")
+
+
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode using settings.sync_database_url."""
+    """Run migrations in 'offline' mode using configured or settings URL."""
     context.configure(
-        url=settings.sync_database_url,
+        url=_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table_schema=_version_table_schema(),
     )
 
     with context.begin_transaction():
@@ -58,9 +73,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode using settings.sync_database_url."""
+    """Run migrations in 'online' mode using configured or settings URL."""
     connectable = create_engine(
-        settings.sync_database_url,
+        _database_url(),
         poolclass=pool.NullPool,
     )
 
@@ -68,6 +83,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            version_table_schema=_version_table_schema(),
         )
 
         with context.begin_transaction():

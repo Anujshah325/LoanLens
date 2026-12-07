@@ -1,12 +1,8 @@
 """
 app/services/audit_service.py
 -------------------------------
-Service layer for audit ledger operations (M14).
-
-Includes:
-  - v2 event-based, globally hash-chained `audit_events` ledger (P0-02):
-    canonical JSON, payload hashing, `append_event`, and `verify_events_chain`.
-  - Legacy `AuditService` (`strict_audit_ledger`), kept read-only/compatible until P1-14.
+Service layer for v2 event-based, globally hash-chained `audit_events` ledger (M14, P0-02):
+canonical JSON, payload hashing, `append_event`, and `verify_events_chain`.
 """
 
 import hashlib
@@ -21,7 +17,6 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_audit_ledger
 from app.core.errors import NotFoundError, ValidationFailedError
 from app.domain.enums import ActorType, AuditEventType
 from app.repositories.audit_repo import (
@@ -77,11 +72,7 @@ def to_audit_value(value: Any) -> Any:
     if isinstance(value, uuid.UUID):
         return str(value)
     if isinstance(value, datetime):
-        utc_dt = (
-            value.replace(tzinfo=UTC)
-            if value.tzinfo is None
-            else value.astimezone(UTC)
-        )
+        utc_dt = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
         return utc_dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     if isinstance(value, date):
         return value.isoformat()
@@ -197,9 +188,7 @@ def _format_audit_event(event: AuditEvent) -> dict[str, Any]:
         "prev_hash": event.prev_hash,
         "self_hash": event.self_hash,
         "occurred_at": (
-            event.occurred_at.astimezone(UTC).isoformat()
-            if event.occurred_at
-            else None
+            event.occurred_at.astimezone(UTC).isoformat() if event.occurred_at else None
         ),
     }
 
@@ -283,9 +272,7 @@ async def verify_events_chain(
     }
 
 
-async def get_application_audit(
-    db: AsyncSession, application_id: uuid.UUID
-) -> dict[str, Any]:
+async def get_application_audit(db: AsyncSession, application_id: uuid.UUID) -> dict[str, Any]:
     """Return all audit events for an application ordered by seq."""
     events = await get_audit_events_by_application(db, application_id)
     return {
@@ -294,9 +281,7 @@ async def get_application_audit(
     }
 
 
-async def verify_application_audit(
-    db: AsyncSession, application_id: uuid.UUID
-) -> dict[str, Any]:
+async def verify_application_audit(db: AsyncSession, application_id: uuid.UUID) -> dict[str, Any]:
     """Verify the global chain up to the application's last event and return its events."""
     last_seq = await get_last_seq_for_application(db, application_id)
     if last_seq is None:
@@ -311,87 +296,3 @@ async def verify_application_audit(
         **verification,
         "events": [_format_audit_event(e) for e in events],
     }
-
-
-# ---------------------------------------------------------------------------
-# Legacy v1 AuditService (strict_audit_ledger) — retained until P1-14
-# ---------------------------------------------------------------------------
-
-
-class AuditService:
-    """Stateless service for the legacy `strict_audit_ledger` table."""
-
-    @staticmethod
-    async def get_ledger(*, borrower_id: str, db: AsyncSession) -> dict:
-        """Fetch legacy audit ledger entries for a borrower."""
-        records = await get_audit_ledger(db, borrower_id)
-        return {
-            "borrower_id": borrower_id,
-            "ledger_entries": [
-                {
-                    "seq": r.seq,
-                    "workflow_thread_id": r.workflow_thread_id,
-                    "action_type": r.action_type,
-                    "human_decision": r.human_decision,
-                    "proposed_diff": r.proposed_diff,
-                    "ai_reasoning": r.ai_reasoning,
-                    "human_reviewer_id": r.human_reviewer_id,
-                    "prev_hash": r.prev_hash,
-                    "self_hash": r.self_hash,
-                    "executed_at": r.executed_at,
-                }
-                for r in records
-            ],
-        }
-
-    @staticmethod
-    async def verify_chain(*, borrower_id: str, db: AsyncSession) -> dict:
-        """Legacy per-borrower chain check (retained until P1-14)."""
-        records = await get_audit_ledger(db, borrower_id)
-        if not records:
-            raise LookupError(f"No audit records found for borrower '{borrower_id}'.")
-
-        results = []
-        chain_intact = True
-
-        for i, r in enumerate(records):
-            prev_hash = records[i - 1].self_hash if i > 0 else GENESIS_HASH
-            reviewer = r.human_reviewer_id or ""
-
-            raw = (
-                (r.workflow_thread_id or "")
-                + (r.action_type or "")
-                + reviewer
-                + (r.human_decision or "")
-                + prev_hash
-            )
-            expected_hash = hashlib.sha256(raw.encode()).hexdigest()
-
-            hash_ok = r.self_hash == expected_hash
-            chain_ok = r.prev_hash == prev_hash
-
-            if not hash_ok or not chain_ok:
-                chain_intact = False
-
-            results.append(
-                {
-                    "seq": r.seq,
-                    "hash_ok": hash_ok,
-                    "chain_ok": chain_ok,
-                    "stored_hash": r.self_hash,
-                    "expected_hash": expected_hash,
-                    "stored_prev_hash": r.prev_hash,
-                    "expected_prev_hash": prev_hash,
-                }
-            )
-
-        return {
-            "borrower_id": borrower_id,
-            "records_checked": len(results),
-            "chain_intact": chain_intact,
-            "verification": results,
-        }
-
-
-# Module-level singleton.
-audit_service = AuditService()

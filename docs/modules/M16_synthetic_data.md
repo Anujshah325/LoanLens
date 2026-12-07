@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE (Phase-1 v1; Phase-2/3 doc types & P1-15 image rendering in later tasks) | 1 (P1-02), extended in 2–3 | `synth/{generate.py, personas.py, ledger_sim.py, layouts/, docs/, ground_truth.py}`, output in `synth/output/` (git-ignored) |
+| DONE (Phase-1 v1 PDFs + P1-15 degraded PNG/JPEG/image-only PDF rendering + EV-01 splits & checksums; Phase-2/3 doc types later) | 1 (P1-02, P1-15, EV-01), extended in 2–3 | `synth/{generate.py, splits.py, personas.py, ledger_sim.py, ground_truth.py, layouts/, docs/{builders.py, image_render.py}}`, output in `synth/output/` (git-ignored) |
 
 ## 1. Purpose
 Produce realistic, **fully fictional** borrower document sets (combined PDFs, per-document files and images) with **known truth**, so we can develop, test and measure LoanLens without real borrower data (R-17, D-004). The generator is as important as the product: its ground truth is how we prove accuracy (M15).
@@ -72,6 +72,21 @@ Dataset folder: `synth/output/<name>/case_XXXX.pdf` + `case_XXXX.ground_truth.js
 uv run python -m synth.generate --seed 42 --count 50 --name dev_v1 [--personas CLEAN,HIDDEN_EMI] [--months 12] [--layouts L1,L2,L3,L4,L5,L6]
 ```
 Default persona mix: 30% CLEAN, rest evenly across others; at least one case per persona.
+
+**Splits (EV-01, D-067).** `--split {dev,test,stress,ci}` fixes a disjoint seed range, the allowed
+layouts and defaults (`synth/splits.py`):
+
+| Split | Seeds | Layouts | Defaults |
+|---|---|---|---|
+| `dev` | 1–99,999 | L1–L4 | text PDFs, 12 months |
+| `test` | 100,000–199,999 | L5–L6 (held out) only | 30% scanned, 12 months |
+| `stress` | 200,000–299,999 | all | 100% scanned with `harsh` degradation (130 dpi, ±5°, blur 0.8), 24 months |
+| `ci` | 300,000–399,999 | all | 25% scanned, 12 months |
+
+The generator refuses to write into a non-empty dataset folder unless `--overwrite` is given.
+`dataset.json` records the split, seed range, layouts (with held-out flags), image ratio,
+degradation profile, a SHA-256 per file, and `dataset_sha256` over all files. Output is
+byte-reproducible: same arguments give the same fingerprint.
 
 ## 8. Fixtures for tests
 `tests/fixtures/` holds a handful of small generated PDFs (seed-fixed, dev layouts only) committed to git **only if** the user agrees (they're synthetic and small, < 200 KB each); otherwise tests generate them on the fly in a session fixture.

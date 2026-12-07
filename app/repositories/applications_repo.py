@@ -16,6 +16,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    func,
     select,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -24,6 +25,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.domain.enums import ApplicationStatus
+from app.repositories.analysis_repo import AnalysisRun
+from app.repositories.decisions_repo import Decision
+from app.repositories.submissions_repo import Submission
 
 
 class LoanApplication(Base):
@@ -98,6 +102,22 @@ async def get_application_by_id(
     return result.scalar_one_or_none()
 
 
+async def get_application_by_id_for_update(
+    db: AsyncSession, application_id: uuid.UUID
+) -> LoanApplication | None:
+    """Fetch and row-lock a loan application (SELECT ... FOR UPDATE) for state transitions."""
+    stmt = (
+        select(LoanApplication)
+        .where(LoanApplication.id == application_id)
+        .with_for_update()
+        # Refresh an instance already in the session's identity map; otherwise a row read
+        # earlier in the same transaction keeps its stale status despite the lock.
+        .execution_options(populate_existing=True)
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
 async def get_application_by_external_ref(
     db: AsyncSession, external_ref: str
 ) -> LoanApplication | None:
@@ -112,24 +132,121 @@ async def list_applications(
     *,
     status: str | None = None,
     policy_profile_key: str | None = None,
+    min_tier: int | None = None,
     created_by: uuid.UUID | None = None,
     limit: int = 50,
+    cursor_tier: int | None = None,
     cursor_created_at: datetime | None = None,
     cursor_id: uuid.UUID | None = None,
-) -> list[LoanApplication]:
-    """List loan applications with optional filters and keyset cursor."""
-    stmt = select(LoanApplication)
+) -> list[tuple[LoanApplication, int | None]]:
+    """
+    List loan applications with optional filters, current risk_tier, and keyset cursor.
+    When status == 'IN_REVIEW', orders by risk_tier DESC NULLS LAST, created_at ASC, id ASC.
+    Otherwise orders by created_at DESC, id DESC.
+    """
+    latest_run_sq = (
+        select(
+            AnalysisRun.application_id.label("application_id"),
+            AnalysisRun.risk_tier.label("risk_tier"),
+        )
+        .distinct(AnalysisRun.application_id)
+        .order_by(AnalysisRun.application_id, AnalysisRun.started_at.desc())
+        .subquery()
+    )
+
+    stmt = select(LoanApplication, latest_run_sq.c.risk_tier).outerjoin(
+        latest_run_sq, latest_run_sq.c.application_id == LoanApplication.id
+    )
+
     if status is not None:
         stmt = stmt.where(LoanApplication.status == status)
     if policy_profile_key is not None:
         stmt = stmt.where(LoanApplication.policy_profile_key == policy_profile_key)
+    if min_tier is not None:
+        stmt = stmt.where(latest_run_sq.c.risk_tier >= min_tier)
     if created_by is not None:
         stmt = stmt.where(LoanApplication.created_by == created_by)
-    if cursor_created_at is not None and cursor_id is not None:
-        stmt = stmt.where(
-            (LoanApplication.created_at < cursor_created_at)
-            | ((LoanApplication.created_at == cursor_created_at) & (LoanApplication.id < cursor_id))
+
+    if status == str(ApplicationStatus.IN_REVIEW):
+        tier_expr = func.coalesce(latest_run_sq.c.risk_tier, 0)
+        if cursor_tier is not None and cursor_created_at is not None and cursor_id is not None:
+            stmt = stmt.where(
+                (tier_expr < cursor_tier)
+                | (
+                    (tier_expr == cursor_tier)
+                    & (
+                        (LoanApplication.created_at > cursor_created_at)
+                        | (
+                            (LoanApplication.created_at == cursor_created_at)
+                            & (LoanApplication.id > cursor_id)
+                        )
+                    )
+                )
+            )
+        stmt = stmt.order_by(
+            tier_expr.desc(),
+            LoanApplication.created_at.asc(),
+            LoanApplication.id.asc(),
         )
-    stmt = stmt.order_by(LoanApplication.created_at.desc(), LoanApplication.id.desc()).limit(limit)
+    else:
+        if cursor_created_at is not None and cursor_id is not None:
+            stmt = stmt.where(
+                (LoanApplication.created_at < cursor_created_at)
+                | (
+                    (LoanApplication.created_at == cursor_created_at)
+                    & (LoanApplication.id < cursor_id)
+                )
+            )
+        stmt = stmt.order_by(LoanApplication.created_at.desc(), LoanApplication.id.desc())
+
+    stmt = stmt.limit(limit)
     result = await db.execute(stmt)
-    return list(result.scalars().all())
+    return [(row[0], row[1]) for row in result.all()]
+
+
+async def get_latest_submissions_for_apps(
+    db: AsyncSession, application_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Submission]:
+    """Batch-fetch the latest submission version for each application_id."""
+    if not application_ids:
+        return {}
+    stmt = (
+        select(Submission)
+        .where(Submission.application_id.in_(application_ids))
+        .distinct(Submission.application_id)
+        .order_by(Submission.application_id, Submission.version_no.desc())
+    )
+    result = await db.execute(stmt)
+    return {sub.application_id: sub for sub in result.scalars().all()}
+
+
+async def get_latest_runs_for_apps(
+    db: AsyncSession, application_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, AnalysisRun]:
+    """Batch-fetch the latest AnalysisRun for each application_id."""
+    if not application_ids:
+        return {}
+    stmt = (
+        select(AnalysisRun)
+        .where(AnalysisRun.application_id.in_(application_ids))
+        .distinct(AnalysisRun.application_id)
+        .order_by(AnalysisRun.application_id, AnalysisRun.started_at.desc())
+    )
+    result = await db.execute(stmt)
+    return {run.application_id: run for run in result.scalars().all()}
+
+
+async def get_decisions_for_apps(
+    db: AsyncSession, application_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Decision]:
+    """Batch-fetch the latest Decision for each application_id."""
+    if not application_ids:
+        return {}
+    stmt = (
+        select(Decision)
+        .where(Decision.application_id.in_(application_ids))
+        .distinct(Decision.application_id)
+        .order_by(Decision.application_id, Decision.decided_at.desc())
+    )
+    result = await db.execute(stmt)
+    return {dec.application_id: dec for dec in result.scalars().all()}

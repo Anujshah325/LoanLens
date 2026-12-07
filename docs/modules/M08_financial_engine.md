@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| NOT STARTED | Bank metrics: 1 (P1-09) · GST/ITR: 2 · DSCR/financials/bureau: 3 | `app/engine/metrics.py` (pure), `app/engine/emi.py`, `app/engine/patterns.py` |
+| Bank metrics DONE (P1-09); GST/ITR, financials, bureau NOT STARTED | Bank metrics: 1 (P1-09) · GST/ITR: 2 · DSCR/financials/bureau: 3 | `app/engine/{inputs,metrics,emi,patterns}.py` (pure); `app/services/metrics_service.py` (DB input + persistence) |
 
 ## 1. Purpose
 Compute **every number** the product shows — verified revenue, obligations, ratios, behaviour counts — deterministically from extracted and classified data. This module is the guarantee behind principle R-09.
@@ -112,6 +112,27 @@ Unclassified credits are **not** counted as revenue (conservative; R-12).
 
 ## 6. Tests and acceptance (P1-09)
 Hand-computed table tests for each metric, including: no transactions; one month only; all credits unclassified; zero revenue (FOIR None); negative balances; EMI series with a missed month (interval 60 days → breaks series); amount drift just inside/outside tolerance; round trip at exactly 3 days and 5%; amortisation with `r=0`; newest-first statements (sorting is the extractor's job — engine asserts sorted input).
+
+## 6a. Implementation notes (P1-09)
+- **Verified:**
+  - **Cross-checked against the synthetic generator's independent implementation** (`synth/ledger_sim._derive_metrics`) on 69 cases with ground-truth categories. All 690 compared values agree after persistence rounding: verified revenue, FOIR, proposed EMI, detected EMI, ADB, bounce count, cash and non-operating ratios, concentration, window.
+  - 24 hand-computed unit tests (`tests/unit/test_metrics_engine.py`) and 1 real-Postgres test (`tests/integration/test_metrics_postgres.py`).
+  - 7 deliberate code breaks, each caught.
+  - Every Phase-1 catalogue key is produced even with no data (value None + reason), and no key outside the catalogue.
+- **Window:** coverage = union of statement periods (first/last transaction if none was printed), joining gaps ≤ 3 days. A month is full if coverage starts ≤ day 1 + 3 and ends ≥ last day − 3. The window is the last N full months; months without credits count as 0. With no full months, `window_months = 0` and the window-dependent metrics are None with reason `no_bank_statements` / `no_full_months`; `proposed_emi`, `declared_emi_total` and `existing_emi_total_used` (= declared) are still produced.
+- **EMI detection:**
+  - group by counterparty, then by amount (±tolerance of the cluster median, so two loans with one lender stay apart);
+  - chain on 25–35-day gaps. A gap > 35 days ends a series; a debit < 25 days after the previous one is skipped;
+  - a series needs ≥ `emi_min_occurrences` debits, all within tolerance of the median;
+  - active = last debit within 40 days before the window end;
+  - **`BOUNCE_RETURN` rows and bounce-tagged rows are never candidates** (D-048): monthly "NACH RETURN CHARGES" carry `NACH_ECS` and a fixed amount.
+- **Balances:** per account (masked number; statements of one account merged), carried forward and summed across accounts. The engine rejects unsorted input. Round trips: credit then debit, same counterparty key or SELF_TRANSFER → SELF_TRANSFER_OUT, ≤ N days, |debit − credit| ≤ tolerance × credit, both ≥ minimum; each transaction is used once.
+- **Details:** JSON-safe (Decimals/dates/UUIDs as strings). Ratios carry numerator/denominator; EMI series carry transaction ids; bounces carry transaction ids; round trips carry id pairs.
+- **Service:**
+  - `compute_and_store_metrics(db, analysis_run_id, application_id, submission_id, spec)` reads `bank_transactions` joined to this run's `transaction_classifications` (missing → UNCLASSIFIED);
+  - only statements with extraction status EXTRACTED/PARTIAL are used; excluded ids go in `window_months.details.excluded_statements` (D-048);
+  - persistence rounding is INR 2 dp, ratio 6 dp, counts whole; the run's rows are replaced on recomputation; not committed.
+- **Not built:** `bureau_emi_total` and the §4.5–4.6 metrics (Phase 2/3).
 
 ## 7. Dependencies
 Domain models only. Parameters from M11. Consumers: M09, M10, M13.

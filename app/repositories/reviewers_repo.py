@@ -44,12 +44,8 @@ class Reviewer(Base):
     api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    deactivated_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 async def insert_reviewer(db: AsyncSession, reviewer: Reviewer) -> Reviewer:
@@ -59,9 +55,7 @@ async def insert_reviewer(db: AsyncSession, reviewer: Reviewer) -> Reviewer:
     return reviewer
 
 
-async def get_reviewer_by_id(
-    db: AsyncSession, reviewer_id: uuid.UUID
-) -> Reviewer | None:
+async def get_reviewer_by_id(db: AsyncSession, reviewer_id: uuid.UUID) -> Reviewer | None:
     """Fetch a reviewer by UUID."""
     stmt = select(Reviewer).where(Reviewer.id == reviewer_id)
     result = await db.execute(stmt)
@@ -71,6 +65,13 @@ async def get_reviewer_by_id(
 async def get_reviewer_by_prefix(db: AsyncSession, prefix: str) -> Reviewer | None:
     """Fetch a reviewer by the 12-character API key prefix."""
     stmt = select(Reviewer).where(Reviewer.api_key_prefix == prefix)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_reviewer_by_email(db: AsyncSession, email: str) -> Reviewer | None:
+    """Fetch a reviewer by email address (case-exact)."""
+    stmt = select(Reviewer).where(Reviewer.email == email)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -94,9 +95,7 @@ async def list_reviewers(
     return list(result.scalars().all())
 
 
-async def count_active_admins(
-    db: AsyncSession, *, exclude_id: uuid.UUID | None = None
-) -> int:
+async def count_active_admins(db: AsyncSession, *, exclude_id: uuid.UUID | None = None) -> int:
     """Return the count of active ADMIN reviewers, optionally excluding one reviewer."""
     stmt = select(func.count(Reviewer.id)).where(
         Reviewer.role == str(ReviewerRole.ADMIN),

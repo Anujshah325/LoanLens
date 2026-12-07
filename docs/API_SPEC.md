@@ -9,6 +9,7 @@
 | Endpoint group | ADMIN | UNDERWRITER | INTAKE |
 |---|---|---|---|
 | Health/ready | public | public | public |
+| Caller identity (`/auth/me`) | ✔ | ✔ | ✔ |
 | Create/list/read applications | ✔ | read only | ✔ (create, read own) |
 | Submissions (upload, complete, list) | ✔ | read only | ✔ |
 | Review package, manifest, transactions, metrics, findings, memo | ✔ | ✔ | — |
@@ -64,14 +65,14 @@ A submission is a set of files (D-031). Two ways to fill it, which can be mixed:
 ```json
 { "carry_forward_from_submission_id": "uuid | null" }
 ```
-Creates a new version in `PENDING_UPLOAD`. With `carry_forward_from_submission_id`, all valid files of that earlier submission are copied in by reference (no re-upload) — used when the borrower adds or replaces one document. Response: `{ "submission_id", "version_no", "files": [ …carried files… ] }`.
+Creates a new version in `PENDING_UPLOAD`. With `carry_forward_from_submission_id`, all valid files of that earlier submission are copied in by reference (no re-upload) — used when the borrower adds or replaces one document. The body is optional. Response: the submission view (same shape as `GET …/submissions/{submission_id}`: `id`, `version_no`, `status`, `carried_forward_from`, `file_count`, …, `files: [ …carried files… ]`).
 Allowed when application is `DRAFT`, `SUBMITTED`, `PROCESSING`, `IN_REVIEW`, `FAILED`. Terminal states → `ERR_APPLICATION_IMMUTABLE` (409). Only one open (`PENDING_UPLOAD`) submission per application → else `ERR_INVALID_STATE`.
 
 **Step 2 — add files. POST `/applications/{application_id}/submissions/{submission_id}/files/presigned-url`** → `201` (repeat per file)
 ```json
 { "original_filename": "hdfc_apr_sep.pdf", "content_type": "application/pdf", "declared_doc_type": "BANK_STATEMENT" }
 ```
-`content_type` ∈ {`application/pdf`, `image/jpeg`, `image/png`}; `declared_doc_type` optional (omit for a combined PDF). Response:
+`content_type` ∈ {`application/pdf`, `image/jpeg`, `image/png`} (**images accepted from P1-15**; until then `ERR_UNSUPPORTED_FILE_TYPE`); `declared_doc_type` optional (omit for a combined PDF; `UNKNOWN` is rejected). Response:
 ```json
 { "file_id": "uuid", "file_index": 3, "upload": { "url": "...", "fields": { "...": "..." } }, "expires_in_seconds": 3600, "max_bytes": 26214400 }
 ```
@@ -122,9 +123,10 @@ All take optional `?analysis_run_id=` (default: current run of the latest submis
 | GET | `/policies` | active profiles: key, version, name, ticket range, tenure range, required documents |
 | GET | `/policies/{profile_key}` | full active profile content + hash; `?version=` for older. Unknown key/version → **404** `ERR_NOT_FOUND` (D-034) |
 
-### 2.8 Admin (M02)
+### 2.8 Auth & Admin (M02)
 | Method | Path | Body / returns |
 |---|---|---|
+| GET | `/auth/me` | authenticated reviewer profile (`id`, `display_name`, `email`, `role`, `is_active`, timestamps; never keys) |
 | POST | `/admin/reviewers` | `{display_name, email?, role}` → `201` with `api_key` **shown once** |
 | GET | `/admin/reviewers` | list (never keys) |
 | POST | `/admin/reviewers/{id}/rotate-key` | → new key shown once; old key invalid immediately |

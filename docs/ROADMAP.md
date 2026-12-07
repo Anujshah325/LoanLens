@@ -189,3 +189,21 @@
 - CI (tests + ruff), container image scanning, production compose/K8s notes, backups for Postgres and S3.
 ### P4-07 Pilot readiness checklist (S)
 - Runbook, monitoring dashboards, support process, model/prompt change procedure.
+
+---
+
+## Evaluation credibility track (EV) — see [EVALUATION_PLAN.md](EVALUATION_PLAN.md)
+Approved by the user on 2026-12-07; runs ahead of Phase 2. Acceptance criteria are in the plan.
+
+| Task | Status |
+|---|---|
+| EV-01 Frozen dataset splits + checksums | DONE (2026-12-07, D-067) |
+| EV-02 Cost & latency telemetry | DONE (2026-12-07, D-068) |
+| EV-03 Confidence intervals & breakdowns | DONE (2026-12-07, D-069) |
+| EV-04 Variant comparison (rules only / Nemotron / GPT) | NEXT — needs API keys |
+| EV-05 Error analysis & fix loop (SC-6, SC-8 first) | TODO |
+| EV-06 LLM-as-judge for qualitative findings | TODO |
+| EV-07 CI regression gate (GitHub Actions) | DONE (core): backend `ci.yml`, `eval/gate.py`, `thresholds.yaml`, `baseline_ci.json`; weekly real-LLM run + PROMPT_VERSION check deferred; first GitHub run unverified |
+| EV-08 Real-world sanity set | OPTIONAL — needs R-17 exception decision |
+| EV-09 Production feedback signals | LATER — product decision |
+| EV-10 Publish results | TODO |

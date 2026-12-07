@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    delete,
     func,
     select,
 )
@@ -180,3 +181,84 @@ async def list_files_for_submission(
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def get_submission_for_update(
+    db: AsyncSession, submission_id: uuid.UUID
+) -> Submission | None:
+    """Fetch a submission with a row lock (SELECT ... FOR UPDATE)."""
+    stmt = (
+        select(Submission)
+        .where(Submission.id == submission_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)  # refresh a stale identity-map instance
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_open_submission(
+    db: AsyncSession, application_id: uuid.UUID
+) -> Submission | None:
+    """Return the application's PENDING_UPLOAD submission, if any (at most one)."""
+    stmt = select(Submission).where(
+        Submission.application_id == application_id,
+        Submission.status == "PENDING_UPLOAD",
+    )
+    result = await db.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_supersedable_submissions(
+    db: AsyncSession, application_id: uuid.UUID, *, newer_than_version: int
+) -> list[Submission]:
+    """Older versions that are not yet SUPERSEDED (and not the open upload), locked."""
+    stmt = (
+        select(Submission)
+        .where(
+            Submission.application_id == application_id,
+            Submission.version_no < newer_than_version,
+            Submission.status.not_in(("SUPERSEDED", "PENDING_UPLOAD")),
+        )
+        .order_by(Submission.version_no.asc())
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_submission_file(
+    db: AsyncSession, submission_id: uuid.UUID, file_id: uuid.UUID
+) -> SubmissionFile | None:
+    """Fetch one file of a submission."""
+    stmt = select(SubmissionFile).where(
+        SubmissionFile.submission_id == submission_id,
+        SubmissionFile.id == file_id,
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_max_file_index(db: AsyncSession, submission_id: uuid.UUID) -> int:
+    """Highest file_index in a submission (0 if empty)."""
+    stmt = select(func.max(SubmissionFile.file_index)).where(
+        SubmissionFile.submission_id == submission_id
+    )
+    result = await db.execute(stmt)
+    return int(result.scalar_one() or 0)
+
+
+async def count_files_for_submission(db: AsyncSession, submission_id: uuid.UUID) -> int:
+    """Number of files currently linked to a submission."""
+    stmt = select(func.count()).select_from(SubmissionFile).where(
+        SubmissionFile.submission_id == submission_id
+    )
+    result = await db.execute(stmt)
+    return int(result.scalar_one())
+
+
+async def delete_submission_file(db: AsyncSession, file_id: uuid.UUID) -> None:
+    """Unlink a file row from an OPEN submission. The storage object is never touched (R-19)."""
+    await db.execute(delete(SubmissionFile).where(SubmissionFile.id == file_id))
+    await db.flush()

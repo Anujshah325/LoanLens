@@ -17,6 +17,12 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.domain.enums import DocumentType
+from synth.docs.image_render import (
+    STANDARD_DEGRADATION,
+    DegradationProfile,
+    build_image_only_pdf,
+    render_pdf_to_images,
+)
 from synth.layouts.bank_layouts import render_bank_statement_pdf
 from synth.ledger_sim import SimulatedCase, SimulatedTransaction
 
@@ -124,15 +130,20 @@ def render_cover_letter_pdf(case: SimulatedCase) -> bytes:
 
 
 def assemble_case_documents(
-    case: SimulatedCase, rng: random.Random
+    case: SimulatedCase,
+    rng: random.Random,
+    *,
+    images_ratio: float = 0.0,
+    degradation: DegradationProfile = STANDARD_DEGRADATION,
 ) -> tuple[bytes, dict, dict[str, bytes], list[dict[str, object]]]:
     """
     Assemble:
       1. Combined PDF bytes (documents concatenated in seeded shuffled order)
       2. Ground-truth dict matching M16 §6
-      3. Per-document file bytes {filename: pdf_bytes}
+      3. Per-document file bytes {filename: pdf_or_image_bytes}
       4. `files.json` manifest list (including optional deliberate label mismatch)
     """
+    use_images = images_ratio > 0 and rng.random() < images_ratio
     app_pdf = render_application_form_pdf(case)
     app_pages = len(PdfReader(io.BytesIO(app_pdf)).pages)
     docs: list[RenderedDoc] = [
@@ -171,11 +182,50 @@ def assemble_case_documents(
             )
         )
 
+    # Convert selected docs into image-only PDFs / standalone PNG & JPEG images when testing vision.
+    doc_bytes_by_file: dict[str, bytes] = {}
+    converted_docs: list[RenderedDoc] = []
+    if use_images:
+        for d in docs:
+            fmt = "PNG" if d.doc_type == DocumentType.APPLICATION_FORM else "JPEG"
+            page_images = render_pdf_to_images(
+                d.pdf_bytes,
+                rng,
+                dpi=degradation.dpi,
+                output_format=fmt,
+                max_rotation_deg=degradation.max_rotation_deg,
+                blur_radius=degradation.blur_radius,
+            )
+            if d.page_count == 1 and d.doc_type in {
+                DocumentType.APPLICATION_FORM,
+                DocumentType.OTHER,
+            }:
+                ext = "png" if fmt == "PNG" else "jpg"
+                fname = d.filename.rsplit(".", 1)[0] + f".{ext}"
+                doc_bytes_by_file[fname] = page_images[0]
+                pdf_variant = build_image_only_pdf(page_images)
+            else:
+                fname = d.filename
+                pdf_variant = build_image_only_pdf(page_images)
+                doc_bytes_by_file[fname] = pdf_variant
+            converted_docs.append(
+                RenderedDoc(
+                    doc_type=d.doc_type,
+                    filename=fname,
+                    pdf_bytes=pdf_variant,
+                    page_count=d.page_count,
+                    page_txns=d.page_txns,
+                )
+            )
+    else:
+        converted_docs = docs
+        doc_bytes_by_file = {d.filename: d.pdf_bytes for d in docs}
+
     # Per-document folder files + files.json (with optional deliberate label mismatch)
-    per_doc_files: dict[str, bytes] = {d.filename: d.pdf_bytes for d in docs}
+    per_doc_files: dict[str, bytes] = doc_bytes_by_file
     files_manifest: list[dict[str, object]] = []
     mislabeled_case = (not case.missing_bank_statement) and (rng.random() < 0.2)
-    for d in docs:
+    for d in converted_docs:
         declared_type = d.doc_type.value
         label_mismatch = False
         if mislabeled_case and d.doc_type == DocumentType.BANK_STATEMENT:
@@ -191,7 +241,7 @@ def assemble_case_documents(
         )
 
     # Shuffle order for combined PDF (M16 §5)
-    shuffled_docs = list(docs)
+    shuffled_docs = list(converted_docs)
     rng.shuffle(shuffled_docs)
 
     writer = PdfWriter()
@@ -208,7 +258,7 @@ def assemble_case_documents(
             page_entry: dict[str, object] = {
                 "page_number": current_page,
                 "doc_type": rdoc.doc_type.value,
-                "source": "pdf_text",
+                "source": "image" if use_images else "pdf_text",
             }
             if rdoc.doc_type == DocumentType.BANK_STATEMENT:
                 page_entry["layout"] = case.bank.layout_id
@@ -249,6 +299,10 @@ def assemble_case_documents(
     combined_buf = io.BytesIO()
     writer.write(combined_buf)
 
+    incidental = list(case.expected_incidental)
+    if use_images and "FND_DOC_VISION_TRANSCRIBED" not in incidental:
+        incidental.append("FND_DOC_VISION_TRANSCRIBED")
+
     ground_truth = {
         "case_id": case.case_id,
         "seed": case.seed,
@@ -263,7 +317,7 @@ def assemble_case_documents(
         "transactions": txns_gt,
         "expected_metrics": case.expected_metrics,
         "planted_anomalies": case.planted_anomalies,
-        "expected_incidental": case.expected_incidental,
+        "expected_incidental": incidental,
         "per_document_files": files_manifest,
     }
 

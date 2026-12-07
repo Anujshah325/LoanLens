@@ -1,6 +1,7 @@
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.core.middleware import RequestIDMiddleware, get_request_id
 
 app = FastAPI()

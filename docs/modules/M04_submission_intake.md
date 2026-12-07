@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| PARTIAL (legacy single-document upload exists) | 1 (P1-05 PDFs, both modes; P1-15 images) | `app/api/routers/submissions.py`, `app/services/submission_service.py`, `app/tasks/ingestion.py`, `app/core/storage.py`, `app/repositories/submissions_repo.py` |
+| DONE (P1-05 PDFs, P1-06 SplitterPipeline, P1-07 bank extraction, P1-15 JPEG/PNG images + Pillow validation; legacy retired in P1-14) | 1 (P1-05, P1-15) | `app/api/routers/submissions.py`, `app/services/submission_service.py`, `app/services/ingestion_service.py`, `app/tasks/ingestion.py`, `app/core/storage.py`, `app/core/task_names.py`, `app/repositories/submissions_repo.py` |
 
 ## 1. Purpose
 Receive the borrower's documents safely in either of the two ways (D-031) — **one combined PDF** or **one labelled file per document** (PDF or image), or a mix — keep every version (D-013), validate each file, and run the ingestion pipeline (page text → split/verify → extract) before handing over to the analysis workflow.
@@ -16,8 +16,8 @@ Receive the borrower's documents safely in either of the two ways (D-031) — **
 
 Out of scope: page classification and vision transcription logic (M05), extraction (M06), analysis (M12).
 
-## 3. Current implementation (legacy)
-`document_service.py` + `worker.py::process_document_task`: one PDF per "document", key `{borrower_id}/{doc_id}.pdf`, 20 MB limit, magic bytes check, SHA-256, `parse_financial_evidence`, status strings on `document_evidence`. Local upload saves to `uploads/{doc_id}.pdf`. See CURRENT_STATE §4.
+## 3. Current implementation
+Legacy `document_service.py` and `process_document_task` were retired in `P1-14`. All ingestion runs through `submission_service.py` + `ingestion_service.py` + `app/tasks/ingestion.py` for both PDFs and PNG/JPEG images (validated via Pillow for `>= IMAGE_MIN_SIDE_PX`, `800` px). Presigned POST upload with exact `Content-Type` and byte range conditions was verified end-to-end via browser XHR in live Playwright E2E against a local HTTP S3 emulator (`D-057`..`D-060`).
 
 ## 4. Target design
 ### 4.1 Upload flow (API_SPEC §2.3)
@@ -83,6 +83,30 @@ Keep the legacy functions, plus `head_object(key) -> int | None`, `put_object(ke
 ## 7. Tests and acceptance
 P1-05 (PDFs): combined-only, one-by-one-only and mixed submissions on M16 PDFs; carry-forward + add one document; delete file while open; each file validation code; supersede logic; idempotent re-run; temp files removed.
 P1-15 (images): JPEG/PNG validation, image-too-small, image page numbering and transcription reuse on re-run.
+
+## 7a. Implementation notes (P1-05)
+- **Verified on real Postgres 15:**
+  - 10 integration tests in `tests/integration/test_submissions_postgres.py`, using a fake S3 and M16 synthetic PDFs. Two deliberate code breaks (supersede disabled, page counts off by one) were each caught.
+  - 21/21 HTTP checks through the real routers with real API keys.
+  - The Celery task, run in-process, reaches `ERR_STORAGE_DOWNLOAD` on its final attempt.
+- **Not verified against a real S3/MinIO server** (image not available in the review environment): whether the presigned POST's exact `Content-Type` condition is accepted end to end. Check this once with MinIO from docker-compose before the first demo.
+- **Ingestion task structure:** the logic lives in `ingestion_service.ingest_submission`; `app/tasks/ingestion.py` only retries (30 s / 2 min / 5 min). After that, `mark_failed` uses `ERR_STORAGE_DOWNLOAD` for `StorageError` and `ERR_EXTRACTION_INTERNAL` for anything else.
+- **Document pipeline seam:** `DocumentPipeline.run(db, submission_id, application_id, files: list[LocalSubmissionFile]) -> PipelineResult(manifest, extraction_status_by_document, readable_pages)`. The default is `app.services.document_pipeline.SplitterPipeline` (P1-06). It persists pages/documents in the given session without committing; the service commits them together with `PROCESSED`. `readable_pages == 0` → `ERR_NO_READABLE_TEXT`, and the split rows are rolled back. `StubDocumentPipeline` (persists nothing) remains for tests.
+- **Application status:**
+  - complete: DRAFT → SUBMITTED; PROCESSING/IN_REVIEW/FAILED → PROCESSING; SUBMITTED stays;
+  - ingestion start: SUBMITTED → PROCESSING;
+  - ingestion failure: → FAILED.
+- **Superseding (D-013/D-014):** complete marks **every** older version that is not already SUPERSEDED (including PROCESSED and FAILED), plus any RUNNING/AWAITING_DECISION run, as SUPERSEDED. Each gets an audit event.
+- **Files:**
+  - deleting a file removes its row (allowed only while open; storage is never touched);
+  - `file_index` may have gaps after a delete. Page numbering follows `file_index` order over VALID files only;
+  - carry-forward copies only VALID files and renumbers them from 1.
+- **Idempotency:**
+  - `SUBMISSION_RECEIVED` is written again only if the set checksum changed;
+  - completing again returns the current status and does not enqueue a second time;
+  - if the broker is down at complete, the submission stays RECEIVED. This is logged; there is no automatic re-enqueue yet (retry works only for FAILED applications). Add a sweeper in P1-11 if it matters.
+- **Retry (M03):** a FAILED submission is reset to RECEIVED and re-ingested. A PROCESSED submission (analysis failed) only gets `run_analysis` re-sent.
+- **Locking:** storage HEAD checks run **before** any row lock. Lock order is always application → submission. Locking reads use `populate_existing` (see D-038).
 
 ## 8. Dependencies
 M01, M02, M03 (transition), M05, M06, M12 (enqueue), M14 (audit).

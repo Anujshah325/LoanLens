@@ -309,6 +309,7 @@ Triggers: `BEFORE INSERT` computes hashes (M14 §3); `BEFORE UPDATE OR DELETE` r
 | Event | Emitted when | Payload (keys) |
 |---|---|---|
 | `APPLICATION_CREATED` | application created | `application_id, policy_profile_key, declared` (all declared figures as strings) |
+| `APPLICATION_UPDATED` | declared figures/metadata changed via PATCH (DRAFT only); not emitted for a no-op patch | `application_id, changes` = `{field: {from, to}}` with money at 2 dp and rate at 6 dp (D-036) |
 | `SUBMISSION_RECEIVED` | upload completed & validated | `submission_id, version_no, set_checksum, files` (list of `{file_id, file_index, content_type, declared_doc_type, file_checksum, page_count}`), `carried_forward_from` |
 | `SUBMISSION_PROCESSED` | split + extraction done | `submission_id, manifest` (doc types + page ranges), `extraction_status_by_document` |
 | `SUBMISSION_FAILED` | ingestion failed | `submission_id, failure_code` |

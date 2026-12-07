@@ -169,6 +169,171 @@ class LoanApplicationCreate(DomainInputModel):
         return normalized
 
 
+class LoanApplicationPatch(DomainInputModel):
+    """Partial update payload for PATCH /applications/{id} (DRAFT only, M03 §4.5)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    external_ref: str | None = Field(default=None, max_length=100)
+    policy_profile_key: str | None = Field(default=None, min_length=1, max_length=100)
+    business_name: str | None = Field(default=None, min_length=1, max_length=300)
+    applicant_name: str | None = Field(default=None, min_length=1, max_length=200)
+    declared_pan: str | None = Field(default=None, max_length=10)
+    declared_gstin: str | None = Field(default=None, max_length=15)
+    requested_amount: Decimal | None = Field(
+        default=None, gt=Decimal("0"), max_digits=18, decimal_places=2
+    )
+    requested_tenure_months: int | None = Field(default=None, gt=0)
+    requested_interest_rate_annual: Decimal | None = Field(
+        default=None, gt=Decimal("0"), lt=Decimal("1"), max_digits=9, decimal_places=6
+    )
+    declared_monthly_revenue: Decimal | None = Field(
+        default=None, ge=Decimal("0"), max_digits=18, decimal_places=2
+    )
+    declared_annual_turnover: Decimal | None = Field(
+        default=None, ge=Decimal("0"), max_digits=18, decimal_places=2
+    )
+    declared_existing_emi_total: Decimal | None = Field(
+        default=None, ge=Decimal("0"), max_digits=18, decimal_places=2
+    )
+    loan_purpose: str | None = Field(default=None, max_length=500)
+
+    @field_validator(*_DECIMAL_FIELDS, mode="before")
+    @classmethod
+    def _reject_float(cls, value: Any) -> Any:
+        if isinstance(value, float):
+            raise ValueError('must be sent as a string (e.g. "150000.00"), not a float.')
+        return value
+
+    @field_validator("declared_pan")
+    @classmethod
+    def _validate_pan(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not PAN_REGEX.match(normalized):
+            raise ValueError("declared_pan must match ^[A-Z]{5}[0-9]{4}[A-Z]$.")
+        return normalized
+
+    @field_validator("declared_gstin")
+    @classmethod
+    def _validate_gstin(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not GSTIN_REGEX.match(normalized):
+            raise ValueError("declared_gstin must be a valid 15-character GSTIN.")
+        return normalized
+
+
+class SubmissionOpenRequest(DomainInputModel):
+    """POST /applications/{id}/submissions (API_SPEC §2.3 step 1)."""
+
+    carry_forward_from_submission_id: uuid.UUID | None = None
+
+
+class PresignedFileRequest(DomainInputModel):
+    """POST …/files/presigned-url (API_SPEC §2.3 step 2). Omit the label for a combined PDF."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    original_filename: str = Field(min_length=1, max_length=300)
+    content_type: str = Field(min_length=1, max_length=50)
+    declared_doc_type: DocumentType | None = None
+
+    @field_validator("declared_doc_type")
+    @classmethod
+    def _not_unknown(cls, value: DocumentType | None) -> DocumentType | None:
+        if value == DocumentType.UNKNOWN:
+            raise ValueError("declared_doc_type cannot be UNKNOWN; omit it instead.")
+        return value
+
+
+class SubmissionFileView(DomainModel):
+    id: uuid.UUID
+    file_index: int
+    original_filename: str | None = None
+    content_type: str
+    declared_doc_type: DocumentType | None = None
+    status: SubmissionFileStatus
+    file_size_bytes: int | None = None
+    file_checksum: str | None = None
+    page_count: int | None = None
+    first_page_number: int | None = None
+    failure_code: str | None = None
+    carried_from_file_id: uuid.UUID | None = None
+    created_at: datetime
+
+
+class SubmissionView(DomainModel):
+    """API read model for one submission version with its files."""
+
+    id: uuid.UUID
+    application_id: uuid.UUID
+    version_no: int
+    status: SubmissionStatus
+    carried_forward_from: uuid.UUID | None = None
+    file_count: int
+    page_count: int | None = None
+    set_checksum: str | None = None
+    failure_code: str | None = None
+    failure_message: str | None = None
+    uploaded_by: uuid.UUID
+    created_at: datetime
+    received_at: datetime | None = None
+    processed_at: datetime | None = None
+    superseded_at: datetime | None = None
+    files: list[SubmissionFileView] = Field(default_factory=list)
+
+
+class SubmissionSummary(DomainModel):
+    id: uuid.UUID
+    version_no: int
+    status: SubmissionStatus
+    page_count: int | None = None
+
+
+class AnalysisRunSummary(DomainModel):
+    id: uuid.UUID
+    status: AnalysisRunStatus
+    risk_tier: int | None = None
+
+
+class DecisionSummary(DomainModel):
+    decision: DecisionType
+    reviewer_id: uuid.UUID
+    decided_at: datetime
+    comments: str | None = None
+
+
+class ApplicationView(DomainModel):
+    """API read model for a LoanApplication (M03 §4.4, API_SPEC §2.2)."""
+
+    id: uuid.UUID
+    external_ref: str | None = None
+    policy_profile_key: str
+    status: ApplicationStatus
+    business_name: str
+    applicant_name: str
+    declared_pan: str | None = None
+    declared_gstin: str | None = None
+    requested_amount: str
+    requested_tenure_months: int
+    requested_interest_rate_annual: str | None = None
+    declared_monthly_revenue: str
+    declared_annual_turnover: str | None = None
+    declared_existing_emi_total: str
+    loan_purpose: str | None = None
+    created_by: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+    submitted_at: datetime | None = None
+    decided_at: datetime | None = None
+    latest_submission: SubmissionSummary | None = None
+    current_analysis_run: AnalysisRunSummary | None = None
+    decision: DecisionSummary | None = None
+
+
 class LoanApplicationDomain(DomainModel):
     id: uuid.UUID
     external_ref: str | None = None

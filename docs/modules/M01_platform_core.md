@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE (Phase-0 core; policy profile loading in P1-03, legacy cleanup removal in P1-14) | 0 | `app/main.py`, `app/core/{config,database,logging,middleware,rate_limit,errors,cleanup}.py`, `migrations/`, `Dockerfile`, `docker-compose.yml`, `.env.example` |
+| DONE (Phase-0 core, P1-03 policy loading, P1-14 legacy removal, P1-15 Pillow/vision settings) | 0–1 | `app/main.py`, `app/core/{config,database,logging,middleware,rate_limit,errors,cleanup,storage,task_names}.py`, `migrations/`, `Dockerfile`, `docker-compose.yml`, `.env.example` |
 
 ## 1. Purpose
 Everything every other module relies on: configuration, app startup/shutdown, database engine and sessions, migrations, logging with request ids, error types and HTTP error mapping, rate limiting, health/readiness, containers.
@@ -18,8 +18,8 @@ Everything every other module relies on: configuration, app startup/shutdown, da
 
 Out of scope: business logic, auth decisions (M02), workflow (M12).
 
-## 3. Current implementation (legacy)
-See [CURRENT_STATE.md](../CURRENT_STATE.md) §2, §7, §8. Key facts: lifespan runs cleanup → S3 check (10 s) → `init_db` (15 s, inline migrations + trigger) → checkpointer setup with `MemorySaver` fallback; middleware order RequestID → SlowAPI → CORS; `/health` checks DB; Windows `platform` monkeypatch in `main.py`.
+## 3. Current implementation
+See [CURRENT_STATE.md](../CURRENT_STATE.md) §2, §6, §7. Legacy runtime paths were retired in `P1-14`: lifespan runs stale-upload cleanup → S3 check → DB connectivity + Alembic check + policy profile sync (M11) → admin bootstrap (M02) → shared `AsyncPostgresSaver` checkpointer pool (`MemorySaver` fallback restricted to `dev`/`test`). Middleware order: `RequestIDMiddleware` → `SlowAPIMiddleware` → `CORSMiddleware`. Windows `platform` and `WindowsSelectorEventLoopPolicy()` guards remain in `app/main.py` and `app/worker.py`.
 
 ## 4. Target design
 ### 4.1 Startup sequence (lifespan)
