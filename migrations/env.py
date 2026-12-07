@@ -49,6 +49,15 @@ def _database_url() -> str:
     return configured.strip() if configured and configured.strip() else settings.sync_database_url
 
 
+def _version_table_schema() -> str | None:
+    """
+    Schema for `alembic_version`. The eval harness migrates a dedicated schema whose
+    search_path also includes `public` (pgcrypto lives there); without pinning the version
+    table, Alembic would find `public.alembic_version` at head and create no eval tables.
+    """
+    return config.attributes.get("version_table_schema")
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode using configured or settings URL."""
     context.configure(
@@ -56,6 +65,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table_schema=_version_table_schema(),
     )
 
     with context.begin_transaction():
@@ -73,6 +83,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            version_table_schema=_version_table_schema(),
         )
 
         with context.begin_transaction():

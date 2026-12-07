@@ -8,12 +8,20 @@
 | Item | Value |
 |---|---|
 | Current phase | **Phase 1 — Core Value (COMPLETE)** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`) |
-| **NEXT task** | **Phase 2 (`P2-01`+)** — GST & ITR extractors ([ROADMAP.md](ROADMAP.md)) |
+| **NEXT task** | **EV-04 variant comparison** ([EVALUATION_PLAN.md](EVALUATION_PLAN.md)) — needs the user's NVIDIA + OpenAI keys in `.env`; then EV-05 error analysis. Phase 2 (`P2-01`+) follows. |
 | Then | Phase 2 (GST/ITR) → Phase 3 (Financials/Bureau/KYC/Loans & AI review) → Phase 4 |
-| Verified baseline | `uv run pytest -q` → **572 passed, 33 skipped** (2026-12-07, after review fixes D-062/D-063); `-m postgres` on local Postgres 15: **33 passed / 33**, `alembic check` clean (2026-12-07); `@pytest.mark.postgres` on isolated Neon DB (`loanlens_test`): **33 passed / 33** (`32` non-E2E + `test_phase1_e2e_combined_pdf_and_labelled_image_via_http`, verified 2026-12-05 prior to `D-061`); Live Chrome E2E on `loanlens_eval`: **14 screenshots** captured & visually verified (`eval/screenshots/`), plus Landing Portal capture (`00_landing_portal_first.png`). |
-| Last updated | 2026-12-06 — Added Landing Portal + `APP_ENV=dev` One-Click Role Launch (`D-061`) |
+| Verified baseline | `uv run pytest -q` → **594 passed, 33 skipped** (2026-12-07, after EV-01…EV-03); `tests/integration` on local Postgres 15 (`TEST_DATABASE_URL`): **60 passed / 60**; `eval.run --schema loanlens_eval` Postgres-mode smoke on `ci` data: OK; `ruff check app eval synth migrations` clean. |
+| Last updated | 2026-12-07 — Evaluation credibility EV-01…EV-03 (splits + checksums, cost telemetry, confidence intervals) |
 
 ## In progress / handoff notes
+
+**Evaluation credibility EV-01…EV-03 (2026-12-07, D-067…D-070, [EVALUATION_PLAN.md](EVALUATION_PLAN.md)):**
+- EV-01: `synth/splits.py`, `python -m synth.generate --split {dev,test,stress,ci} [--overwrite]`; `dataset.json` has per-file SHA-256 + `dataset_sha256`; `eval/dataset_integrity.py` verifies before every run. Generated `dev_v2`, `test_v1`, `stress_v1`, `ci_v1` (fingerprints in EVALUATION_PLAN §9; `synth/output/` is git-ignored, regenerate with the listed commands).
+- EV-02: `app/services/llm_usage.py` (callback + `llm_call_config` at the four LLM call sites), `eval/cost.py`, `eval/pricing.yaml` (**verify prices before publishing**; Nemotron is unpriced until a price is entered).
+- EV-03: `eval/stats.py`; reports now show 95% CI, sample size, per-source / per-layout / per-finding-code tables and a cost section.
+- Harness fixes found while verifying: refused packs are scored instead of aborting; `--schema` mode escaped `%` for Alembic and now pins the version table to the eval schema (previously wrote into `public`).
+- Test fakes for LLMs now accept `invoke(messages, config=None)` like real Runnables.
+- **First held-out baseline** (rules only, no LLM) on `test_v1`: see Evaluation results. Do not tune on `test_v1`; use `dev_v2`.
 
 **Review fixes (2026-12-07, D-062, D-063):**
 - Vision cache no longer re-uses classification signals (`vision_only_signals` in `app/splitter/vision.py`; signal order in `app/splitter/split.py`); test `test_cached_page_signals_never_override_the_fresh_classification`.
@@ -400,6 +408,7 @@ Things the next agent should know:
 ## Evaluation results
 | Date (UTC) | Dataset | Cases / Mode / Model | Prompt Versions | Key SC Results | Report |
 |---|---|---|---|---|---|
+| 2026-12-07T03:04:41Z | `test_v1` (held-out L5–L6, 30% scanned, `594ab355…`) | 200 / `stub` (rules only, no LLM) | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0`, `vision:v1.0.0` | `SC-2=0.9471` [0.9387–0.9552] (1,549 text pages), `SC-3=1.0000` [0.9715–1.0000] (20,294 rows), `SC-4=0.0214` (no LLM classifier), `SC-5=0.5979` [0.5181–0.6862], `SC-6=0.1565` [0.1279–0.1876], `SC-7/8/9=1.0000`; image pages unread (no vision in stub); ₹0 | [20261207T030441Z_test_v1.md](../eval/reports/20261207T030441Z_test_v1.md) |
 | 2026-12-05T01:31:43Z | `dev_v1` (DB `loanlens_eval`, `postgres-sc10-check`) | 3 / `stub` | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0`, `vision:v1.0.0` | `SC-1=29.010s`, `SC-2=0.9737`, `SC-7=1.0000`, `SC-8=1.0000`, `SC-9=1.0000`, **`SC-10=1.0000` (chain + tamper PASS)** | [20261205T013322Z_dev_v1.md](../eval/reports/20261205T013322Z_dev_v1.md) |
 | 2026-12-04T19:56:44Z | `vision_v1` (`--images-ratio 1.0`, `vision-live-3-fixed`) | 3 / `real` (`nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b`) | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0`, `vision:v1.0.0` | `SC-1=72.615s`, **`SC-4=1.0000`** (0 mismatches), `SC-6=0.5000` (`1.0000` excl. Phase-2 GST/ITR), `SC-7=1.0000`, `SC-8=1.0000`, `SC-9=1.0000`, **`SC-11=1.0000`** | [20261204T195944Z_vision_v1.md](../eval/reports/20261204T195944Z_vision_v1.md) |
 | 2026-12-04T19:42:26Z | `dev_v1` (`nvidia-super-vl-real-5`) | 5 / `real` (`nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b`) | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0` | `SC-1=53.057s`, **`SC-2=1.0000`**, **`SC-3=1.0000`**, **`SC-4=0.9903`**, `SC-5=0.8333`, `SC-6=0.3750` (`1.0000` excl. Phase-2 GST/ITR), `SC-7=1.0000`, `SC-8=0.8000`, `SC-9=1.0000` | [20261204T194602Z_dev_v1.md](../eval/reports/20261204T194602Z_dev_v1.md) |

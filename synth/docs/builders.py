@@ -17,7 +17,12 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.domain.enums import DocumentType
-from synth.docs.image_render import build_image_only_pdf, render_pdf_to_images
+from synth.docs.image_render import (
+    STANDARD_DEGRADATION,
+    DegradationProfile,
+    build_image_only_pdf,
+    render_pdf_to_images,
+)
 from synth.layouts.bank_layouts import render_bank_statement_pdf
 from synth.ledger_sim import SimulatedCase, SimulatedTransaction
 
@@ -125,7 +130,11 @@ def render_cover_letter_pdf(case: SimulatedCase) -> bytes:
 
 
 def assemble_case_documents(
-    case: SimulatedCase, rng: random.Random, *, images_ratio: float = 0.0
+    case: SimulatedCase,
+    rng: random.Random,
+    *,
+    images_ratio: float = 0.0,
+    degradation: DegradationProfile = STANDARD_DEGRADATION,
 ) -> tuple[bytes, dict, dict[str, bytes], list[dict[str, object]]]:
     """
     Assemble:
@@ -179,7 +188,14 @@ def assemble_case_documents(
     if use_images:
         for d in docs:
             fmt = "PNG" if d.doc_type == DocumentType.APPLICATION_FORM else "JPEG"
-            page_images = render_pdf_to_images(d.pdf_bytes, rng, dpi=180, output_format=fmt)
+            page_images = render_pdf_to_images(
+                d.pdf_bytes,
+                rng,
+                dpi=degradation.dpi,
+                output_format=fmt,
+                max_rotation_deg=degradation.max_rotation_deg,
+                blur_radius=degradation.blur_radius,
+            )
             if d.page_count == 1 and d.doc_type in {
                 DocumentType.APPLICATION_FORM,
                 DocumentType.OTHER,

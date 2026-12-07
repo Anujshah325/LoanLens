@@ -22,7 +22,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -81,6 +81,7 @@ from app.services.document_pipeline import (
 )
 from app.services.ingestion_service import sha256_file
 from app.services.llm import get_llm, get_vision_llm, llm_identity
+from app.services.llm_usage import begin_llm_recording, end_llm_recording
 from app.services.memo import MemoContext, hash_memo_markdown, render_credit_memo_markdown
 from app.services.metrics_service import USABLE_EXTRACTION, params_from_profile, quantise
 from app.services.policy_service import load_profiles_from_dir, sync_profiles
@@ -91,6 +92,8 @@ from app.splitter import LocalSubmissionFile, read_pages, split_and_verify
 from app.splitter.grouping import document_id_for
 from app.splitter.vision import InMemoryTranscriptionCache
 from app.tasks.workflow import execute_analysis
+from eval.cost import DEFAULT_PRICING_PATH, Pricing, load_pricing, summarize_case_usage
+from eval.dataset_integrity import verify_dataset
 from eval.metrics import (
     CaseEvalResult,
     CaseEvaluationInput,
@@ -694,6 +697,35 @@ def _assert_safe_eval_db(eval_db_url: str, schema: str | None) -> str:
     )
 
 
+def _rejected_case_result(
+    truth: dict[str, Any], *, duration: Decimal, reason: str
+) -> CaseEvalResult:
+    """Score a case whose pack the pipeline refused: nothing predicted, every truth item missed."""
+    result = evaluate_case(
+        CaseEvaluationInput(
+            case_id=str(truth["case_id"]),
+            personas=list(truth.get("personas", [])),
+            layout=str(truth.get("layout", "UNKNOWN")),
+            held_out_layout=bool(truth.get("held_out_layout")),
+            duration_seconds=duration,
+            reached_human_gate=False,
+            gt_pages=list(truth.get("pages", [])),
+            pred_pages=[],
+            gt_transactions=list(truth.get("transactions", [])),
+            pred_transactions=[],
+            gt_expected_metrics=dict(truth.get("expected_metrics", {})),
+            pred_metrics={},
+            gt_planted_anomalies=list(truth.get("planted_anomalies", [])),
+            gt_expected_incidental=list(truth.get("expected_incidental", [])),
+            pred_findings=[],
+            valid_page_numbers=set(),
+            valid_document_ids=set(),
+            txn_pages_by_id={},
+        )
+    )
+    return replace(result, rejected_reason=reason)
+
+
 async def _run_db_eval(
     *,
     cases: list[tuple[Path, dict[str, Any]]],
@@ -705,6 +737,7 @@ async def _run_db_eval(
     upload_mode: str,
     sleep_seconds: float,
     tmp_root: Path,
+    pricing: Pricing,
 ) -> tuple[list[CaseEvalResult], bool, bool]:
     """Execute evaluation end-to-end against an isolated Postgres database/schema."""
     from alembic import command
@@ -738,12 +771,32 @@ async def _run_db_eval(
     cfg = Config("alembic.ini")
     if target_schema != "public":
         sep = "&" if "?" in sync_url else "?"
-        cfg.set_main_option(
-            "sqlalchemy.url", f"{sync_url}{sep}options=-csearch_path%3D{target_schema},public"
-        )
+        alembic_url = f"{sync_url}{sep}options=-csearch_path%3D{target_schema},public"
     else:
-        cfg.set_main_option("sqlalchemy.url", sync_url)
+        alembic_url = sync_url
+    # Alembic stores options in a ConfigParser, where "%" starts an interpolation; URL-encoded
+    # characters (the search_path option, or a quoted password) must be escaped as "%%".
+    cfg.set_main_option("sqlalchemy.url", alembic_url.replace("%", "%%"))
+    if target_schema != "public":
+        cfg.attributes["version_table_schema"] = target_schema
     command.upgrade(cfg, "head")
+
+    # Guard (R-19): the eval tables must exist in the eval schema itself. Otherwise the
+    # search_path would silently resolve them to tables in `public` (e.g. a dev database).
+    check_engine = create_async_engine(async_url)
+    try:
+        async with check_engine.connect() as conn:
+            found = (
+                await conn.execute(
+                    text("SELECT to_regclass(:t)"), {"t": f"{target_schema}.reviewers"}
+                )
+            ).scalar()
+    finally:
+        await check_engine.dispose()
+    if found is None:
+        raise RuntimeError(
+            f"Migrations did not create tables in schema '{target_schema}'; refusing to run."
+        )
 
     engine = create_async_engine(async_url, connect_args=connect_args)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -785,6 +838,7 @@ async def _run_db_eval(
         results: list[CaseEvalResult] = []
         try:
             for idx, (gt_path, truth) in enumerate(cases):
+                usage, usage_token = begin_llm_recording()
                 t0 = time.perf_counter()
                 case_id = str(truth["case_id"])
                 decl = truth["declared"]
@@ -827,9 +881,22 @@ async def _run_db_eval(
                 )
                 start_res = await start_analysis_run(session_factory, sub_id)
                 if start_res.run_id is None:
-                    raise RuntimeError(
-                        f"Failed to start eval run for {case_id}: {start_res.reason}"
+                    # The pipeline refused the pack (e.g. no readable text). That is a real
+                    # outcome, not a harness error: score it as a case that never reached an
+                    # underwriter instead of aborting the whole evaluation.
+                    logger.warning("Case %s did not reach analysis: %s", case_id, start_res.reason)
+                    end_llm_recording(usage_token)
+                    results.append(
+                        replace(
+                            _rejected_case_result(
+                                truth,
+                                duration=Decimal(str(round(time.perf_counter() - t0, 4))),
+                                reason=str(start_res.reason),
+                            ),
+                            **summarize_case_usage(usage.records, pricing),
+                        )
                     )
+                    continue
                 await execute_analysis(start_res.run_id, fresh=True, graph=graph)
                 elapsed = Decimal(str(round(time.perf_counter() - t0, 4)))
 
@@ -987,6 +1054,8 @@ async def _run_db_eval(
                         )
                     )
                 )
+                end_llm_recording(usage_token)
+                results[-1] = replace(results[-1], **summarize_case_usage(usage.records, pricing))
                 if sleep_seconds > 0 and idx + 1 < len(cases):
                     await asyncio.sleep(sleep_seconds)
 
@@ -1037,11 +1106,17 @@ def _log_mlflow_if_available(summary: dict[str, Any], metadata: dict[str, Any]) 
                     "llm_model": metadata["llm_model"] or "none",
                     "upload_mode": metadata["upload_mode"],
                     "policy_version": metadata["policy_version"],
+                    "dataset_split": metadata.get("dataset_split") or "none",
+                    "dataset_sha256": (metadata.get("dataset_sha256") or "none")[:16],
                 }
             )
             for sc in summary["sc_results"]:
                 if sc["actual"] is not None:
                     mlflow.log_metric(sc["id"].lower().replace("-", "_"), float(sc["actual"]))
+            cost = summary.get("cost") or {}
+            if cost.get("inr_per_case_mean") is not None:
+                mlflow.log_metric("inr_per_case_mean", float(cost["inr_per_case_mean"]))
+            mlflow.log_metric("llm_calls_total", float(cost.get("llm_calls_total") or 0))
     except Exception as exc:
         logger.info("MLflow logging skipped (%s).", type(exc).__name__)
 
@@ -1058,8 +1133,12 @@ def run_evaluation(
     reports_dir: Path = Path("eval/reports"),
     sleep_seconds: float = 0.0,
     llm_override: Callable[[str], Any | None] | None = None,
+    allow_modified_dataset: bool = False,
+    pricing_path: Path = DEFAULT_PRICING_PATH,
 ) -> tuple[dict[str, Any], Path, Path]:
     """Run M15 evaluation across `dataset_dir` and write Markdown + JSON reports."""
+    dataset_identity = verify_dataset(dataset_dir, allow_modified=allow_modified_dataset)
+    pricing = load_pricing(pricing_path)
     cases = _load_cases(dataset_dir, limit)
     loaded_profiles = load_profiles_from_dir(PROFILES_DIR)
     wc_loaded = next(p for p in loaded_profiles if p.spec.profile_key == "working_capital_small")
@@ -1108,12 +1187,14 @@ def run_evaluation(
                 upload_mode=upload_mode,
                 sleep_seconds=sleep_seconds,
                 tmp_root=tmp_dir,
+                pricing=pricing,
             )
         )
     else:
         vision_cache = InMemoryTranscriptionCache()
         case_results = []
         for idx, (gt_path, truth) in enumerate(cases):
+            usage, usage_token = begin_llm_recording()
             case_results.append(
                 evaluate_case_in_memory(
                     gt_path=gt_path,
@@ -1126,6 +1207,10 @@ def run_evaluation(
                     vision_cache=vision_cache,
                     upload_mode=upload_mode,
                 )
+            )
+            end_llm_recording(usage_token)
+            case_results[-1] = replace(
+                case_results[-1], **summarize_case_usage(usage.records, pricing)
             )
             if sleep_seconds > 0 and idx + 1 < len(cases):
                 time.sleep(sleep_seconds)
@@ -1150,6 +1235,9 @@ def run_evaluation(
         "git_commit": _git_commit_short(),
         "tag": tag,
         "db_backed": bool(resolved_db),
+        "case_limit": limit,
+        **dataset_identity.as_metadata(),
+        **pricing.as_metadata(),
     }
     md_path, json_path = write_eval_reports(summary, metadata, out_dir=reports_dir)
     _log_mlflow_if_available(summary, metadata)
@@ -1169,6 +1257,12 @@ def main() -> None:
     parser.add_argument("--schema", type=str, default=None)
     parser.add_argument("--sleep-seconds", type=float, default=0.0)
     parser.add_argument("--reports-dir", type=Path, default=Path("eval/reports"))
+    parser.add_argument(
+        "--allow-modified-dataset",
+        action="store_true",
+        help="Run even if files differ from dataset.json checksums (debugging only).",
+    )
+    parser.add_argument("--pricing", type=Path, default=DEFAULT_PRICING_PATH)
     args = parser.parse_args()
 
     summary, md_path, json_path = run_evaluation(
@@ -1181,6 +1275,8 @@ def main() -> None:
         schema=args.schema,
         sleep_seconds=args.sleep_seconds,
         reports_dir=args.reports_dir,
+        allow_modified_dataset=args.allow_modified_dataset,
+        pricing_path=args.pricing,
     )
     print(f"Evaluated {summary['case_count']} cases -> {md_path} ({json_path})")
     for row in summary["sc_results"]:

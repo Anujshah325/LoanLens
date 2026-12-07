@@ -229,11 +229,13 @@ def llm_map_columns(
         return None
     from app.prompts.column_mapper import SYSTEM_PROMPT, build_user_message
     from app.services.llm import llm_retry
+    from app.services.llm_usage import llm_call_config
 
     message = build_user_message(header, [[mask_digits(c) for c in row] for row in samples])
     try:
         result = llm_retry(llm.with_structured_output(ColumnMapping).invoke)(
-            [("system", SYSTEM_PROMPT), ("human", message)]
+            [("system", SYSTEM_PROMPT), ("human", message)],
+            config=llm_call_config("column_mapper"),
         )
         if isinstance(result, dict):
             result = ColumnMapping.model_validate(result)

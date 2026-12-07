@@ -229,10 +229,11 @@ class ClassificationStats:
 
 def _invoke(llm: Any, context: dict[str, Any], items: list[dict[str, Any]]) -> TxnLabelBatch:
     from app.services.llm import llm_retry
+    from app.services.llm_usage import llm_call_config
 
     structured = llm.with_structured_output(TxnLabelBatch)
     messages = [("system", SYSTEM_PROMPT), ("human", build_user_message(context, items))]
-    result = llm_retry(structured.invoke)(messages)
+    result = llm_retry(structured.invoke)(messages, config=llm_call_config("classifier"))
     if isinstance(result, dict):
         result = TxnLabelBatch.model_validate(result)
     return result

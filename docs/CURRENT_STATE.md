@@ -1,6 +1,6 @@
 # CURRENT_STATE.md — What the Code Does Today
 
-> Verified against the code on **2026-12-06** after **Phase 1 completion** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`, `D-061`). Branch `dev`. Test baseline: **563 passed, 33 skipped** offline (`uv run pytest -q`) plus real-Postgres `@pytest.mark.postgres` integration verification and Chrome UI captures (`eval/screenshots/`). Update this file whenever behaviour changes (R-24.5). For the full multi-phase target design see [ARCHITECTURE.md](ARCHITECTURE.md).
+> Verified against the code on **2026-12-06** after **Phase 1 completion** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`, `D-061`). Branch `dev`. Test baseline: **594 passed, 33 skipped** offline (2026-12-07, after EV-01…EV-03) (`uv run pytest -q`) plus real-Postgres `@pytest.mark.postgres` integration verification and Chrome UI captures (`eval/screenshots/`). Update this file whenever behaviour changes (R-24.5). For the full multi-phase target design see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -34,7 +34,7 @@ LoanLens Phase 1 MVP is complete end to end, with all legacy Phase-0 application
 | `app/tasks/{ingestion,workflow,webhooks}.py` | Celery task wrappers with explicit retry schedules and dead-letter handling | M04/M12/M13 |
 | `migrations/` + `alembic.ini` | Alembic revisions (`20261201_1820` -> `20261201_1835` -> `20261201_1845` -> `20261201_2255` -> `20261202_0900` head) respecting CLI `sqlalchemy.url` overrides | M01 |
 | `synth/` | Deterministic M16 generator (text PDFs + `--images-ratio` degraded PNG/JPEG & image-only PDFs, 6 layouts L1–L6, 9 Phase-1 personas) | M16 |
-| `eval/` | M15 evaluation harness (`eval.run`, `metrics.py`, `report.py`), saved Markdown/JSON reports (`eval/reports/`) and Playwright UI screenshots (`eval/screenshots/`) | M15 |
+| `eval/` | M15 evaluation harness (`eval.run`, `metrics.py`, `report.py`), dataset checksum check (`dataset_integrity.py`), 95% intervals (`stats.py`), ₹ cost from token usage (`cost.py` + `pricing.yaml`), saved Markdown/JSON reports (`eval/reports/`) and Playwright UI screenshots (`eval/screenshots/`) | M15 |
 | `tests/{unit,integration}/` | Offline unit + mocked API suite and real-Postgres `@pytest.mark.postgres` suite (incl. `test_phase1_e2e.py`) | — |
 | `Dockerfile`, `docker-compose.yml`, `.env.example`, `pyproject.toml` | Multi-stage image (`--no-dev`), local compose stack (`db`, `redis`, `minio`, `api`, `celery_worker`), canonical env template, deps (`pillow`, `reportlab` dev, `ruff` dev) | M01 |
 

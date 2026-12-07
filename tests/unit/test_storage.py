@@ -1,8 +1,11 @@
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 from botocore.exceptions import ClientError
-from app.core.storage import ensure_bucket_exists, generate_presigned_post, download_file
+
 from app.core.config import settings
+from app.core.storage import download_file, ensure_bucket_exists, generate_presigned_post
+
 
 @patch("app.core.storage.s3_client")
 def test_ensure_bucket_exists_success(mock_s3):
@@ -37,14 +40,18 @@ def test_generate_presigned_post_success(mock_s3):
 @patch("app.core.storage.s3_client")
 def test_generate_presigned_post_failure(mock_s3):
     error_response = {'Error': {'Code': '500'}}
-    mock_s3.generate_presigned_post.side_effect = ClientError(error_response, 'GeneratePresignedPost')
+    mock_s3.generate_presigned_post.side_effect = ClientError(
+        error_response, 'GeneratePresignedPost'
+    )
     with pytest.raises(RuntimeError):
         generate_presigned_post("test.pdf")
 
 @patch("app.core.storage.s3_client")
 def test_download_file_success(mock_s3):
     download_file("test.pdf", "/tmp/test.pdf")
-    mock_s3.download_file.assert_called_once_with(settings.S3_BUCKET_NAME, "test.pdf", "/tmp/test.pdf")
+    mock_s3.download_file.assert_called_once_with(
+        settings.S3_BUCKET_NAME, "test.pdf", "/tmp/test.pdf"
+    )
 
 @patch("app.core.storage.s3_client")
 def test_download_file_failure(mock_s3):

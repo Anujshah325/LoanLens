@@ -32,7 +32,7 @@ class _EvalClassifierStub:
         clone.calls = self.calls
         return clone
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         import json
 
         human = messages[-1][1]

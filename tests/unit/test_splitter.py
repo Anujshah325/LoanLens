@@ -135,7 +135,7 @@ class FakeLLM:
         assert schema is LlmPageBatch
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         if self.fail:
             raise RuntimeError("provider down")
         user = messages[1][1]
@@ -216,8 +216,8 @@ def test_llm_answers_are_validated(monkeypatch):
     llm = FakeLLM(answer)
     original_invoke = llm.invoke
 
-    def drop_page_5(messages):
-        batch = original_invoke(messages)
+    def drop_page_5(messages, config=None):
+        batch = original_invoke(messages, config)
         batch.pages = [a for a in batch.pages if a.page_number != 5]
         batch.pages.append(LlmPageAnswer(page_number=99, doc_type="KYC", confidence="0.99"))
         return batch
