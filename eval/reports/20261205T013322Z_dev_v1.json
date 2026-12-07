@@ -1,0 +1,280 @@
+{
+  "metadata": {
+    "dataset_name": "dev_v1",
+    "dataset_path": "synth\\output\\dev_v1",
+    "db_backed": true,
+    "generated_at": "2026-12-05T01:31:43.522545+00:00",
+    "git_commit": "1643191",
+    "llm_mode": "stub",
+    "llm_model": null,
+    "llm_provider": "stub",
+    "policy_hash": "c63675855223ffd83040c8fdac623da210f38d9046f4eab541821139f15d125b",
+    "policy_profile_key": "working_capital_small",
+    "policy_version": "1.0.0",
+    "prompt_versions": {
+      "classifier": "v1.0.0",
+      "column_mapper": "v1.0.0",
+      "splitter": "v1.0.0",
+      "vision": "v1.0.0"
+    },
+    "tag": "postgres-sc10-check",
+    "upload_mode": "combined"
+  },
+  "summary": {
+    "case_count": 3,
+    "confusion_matrix": {
+      "CASH_DEPOSIT": {
+        "CASH_DEPOSIT": 36
+      },
+      "EMI_REPAYMENT": {
+        "UNCLASSIFIED": 36
+      },
+      "OPERATING_REVENUE": {
+        "UNCLASSIFIED": 252
+      },
+      "OWNER_CAPITAL": {
+        "UNCLASSIFIED": 4
+      },
+      "RELATED_PARTY_CREDIT": {
+        "UNCLASSIFIED": 4
+      },
+      "RELATED_PARTY_DEBIT": {
+        "UNCLASSIFIED": 4
+      },
+      "RENT_UTILITIES": {
+        "UNCLASSIFIED": 36
+      },
+      "SALARY_PAYROLL": {
+        "UNCLASSIFIED": 36
+      },
+      "SUPPLIER_PAYMENT": {
+        "UNCLASSIFIED": 108
+      }
+    },
+    "extras": {
+      "audit_chain_intact": true,
+      "audit_tamper_detected": true,
+      "emi_detection_match_rate": "1.0000",
+      "finding_precision_excluding_phase2_missing_docs": "0.4167",
+      "label_verification_false_alarm": null,
+      "label_verification_recall": null,
+      "verified_revenue_within_0_5_pct": "0.0000"
+    },
+    "per_label": {
+      "CASH_DEPOSIT": {
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "support": 36
+      },
+      "EMI_REPAYMENT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 36
+      },
+      "OPERATING_REVENUE": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 252
+      },
+      "OWNER_CAPITAL": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 4
+      },
+      "RELATED_PARTY_CREDIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 4
+      },
+      "RELATED_PARTY_DEBIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 4
+      },
+      "RENT_UTILITIES": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 36
+      },
+      "SALARY_PAYROLL": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 36
+      },
+      "SUPPLIER_PAYMENT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 108
+      },
+      "UNCLASSIFIED": {
+        "precision": "0.0000",
+        "recall": null,
+        "support": 0
+      }
+    },
+    "per_persona": {
+      "CASH_HEAVY": {
+        "cases": 1,
+        "finding_precision": "0.3333",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "1.0000"
+      },
+      "OWNER_CAPITAL_INFLATION": {
+        "cases": 1,
+        "finding_precision": "0.1667",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.3333"
+      },
+      "ROUND_TRIPPING": {
+        "cases": 1,
+        "finding_precision": "0.3333",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "1.0000"
+      }
+    },
+    "sc_results": [
+      {
+        "actual": "29.010",
+        "id": "SC-1",
+        "measure": "Time to IN_REVIEW (p95s / target < 600s)",
+        "passed": true,
+        "target": "< 600.0"
+      },
+      {
+        "actual": "0.9737",
+        "id": "SC-2",
+        "measure": "Page classification accuracy",
+        "passed": true,
+        "target": ">= 0.9700"
+      },
+      {
+        "actual": null,
+        "id": "SC-3",
+        "measure": "Balance pass rate (held-out layouts)",
+        "passed": null,
+        "target": ">= 0.9800"
+      },
+      {
+        "actual": "0.0698",
+        "id": "SC-4",
+        "measure": "Transaction classification accuracy",
+        "passed": false,
+        "target": ">= 0.9500"
+      },
+      {
+        "actual": "0.6667",
+        "id": "SC-5",
+        "measure": "Planted anomaly recall",
+        "passed": false,
+        "target": ">= 0.9000"
+      },
+      {
+        "actual": "0.2778",
+        "id": "SC-6",
+        "measure": "Finding precision (all Phase-1 findings)",
+        "passed": false,
+        "target": ">= 0.8000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-7",
+        "measure": "Citation validity",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-8",
+        "measure": "Code-computed memo numbers",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-9",
+        "measure": "Human gate coverage",
+        "passed": true,
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "id": "SC-10",
+        "measure": "Audit chain integrity (+ tamper test)",
+        "passed": true,
+        "target": "1.0000"
+      },
+      {
+        "actual": null,
+        "id": "SC-11",
+        "measure": "Vision transcription balance pass rate",
+        "passed": null,
+        "target": ">= 0.9500"
+      }
+    ],
+    "timing": {
+      "mean_seconds": "24.920",
+      "p50_seconds": "23.366",
+      "p95_seconds": "29.010"
+    },
+    "worst_errors": [
+      {
+        "case_id": "case_0002",
+        "error_score": 186,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L2",
+        "missed_planted": [
+          "FND_BANK_HIGH_NON_OPERATING_CREDITS",
+          "FND_BANK_OWNER_CAPITAL_AS_INFLOW"
+        ],
+        "page_misses": 1,
+        "personas": [
+          "OWNER_CAPITAL_INFLATION"
+        ],
+        "txn_misses": 159
+      },
+      {
+        "case_id": "case_0001",
+        "error_score": 168,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L1",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 164
+      },
+      {
+        "case_id": "case_0003",
+        "error_score": 161,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L3",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "CASH_HEAVY"
+        ],
+        "txn_misses": 157
+      }
+    ]
+  }
+}

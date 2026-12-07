@@ -43,6 +43,7 @@ def _classify(
         if page.page_number in skip:
             continue
         if not page.has_text_layer:
+            sig = {"reason": "image_only", **page.vision_signals}
             out[page.page_number] = PageClassification(
                 page.page_number,
                 page.file_id,
@@ -50,11 +51,18 @@ def _classify(
                 DocumentType.UNKNOWN,
                 _ZERO,
                 ClassificationMethod.NONE,
-                {"reason": "image_only"},  # vision transcription arrives in P1-15
+                sig,
             )
             continue
         rule = classify_text(page.text)
         if rule.doc_type is not None:
+            # Vision signals first: this classification's own keys always win.
+            sig = {
+                **page.vision_signals,
+                "reason": "rules",
+                "matched": list(rule.matched),
+                "scores": rule.scores,
+            }
             out[page.page_number] = PageClassification(
                 page.page_number,
                 page.file_id,
@@ -62,7 +70,7 @@ def _classify(
                 rule.doc_type,
                 rule.confidence,
                 ClassificationMethod.RULE,
-                {"reason": "rules", "matched": list(rule.matched), "scores": rule.scores},
+                sig,
             )
         else:
             unclear.append(page)
@@ -72,7 +80,11 @@ def _classify(
     for page in unclear:
         v = verdicts[page.page_number]
         accepted = v.reason == "llm"
-        signals: dict[str, Any] = {"reason": v.reason, "scores": unclear_scores[page.page_number]}
+        signals: dict[str, Any] = {
+            **page.vision_signals,
+            "reason": v.reason,
+            "scores": unclear_scores[page.page_number],
+        }
         if v.detail:
             signals["llm_reason"] = v.detail
         if not accepted and v.confidence:
@@ -151,9 +163,7 @@ def split_and_verify(
     return SplitResult(
         pages=all_pages,
         documents=documents,
-        manifest=build_manifest(
-            documents, all_pages, texts, duplicates, required_documents
-        ),
+        manifest=build_manifest(documents, all_pages, texts, duplicates, required_documents),
     )
 
 
@@ -190,9 +200,7 @@ def build_manifest(
         missing_required_documents=[t for t in required_documents if t not in present],
         unknown_page_numbers=unknown_pages,
         image_only_page_numbers=sorted(
-            n
-            for n, t in texts.items()
-            if not t.has_text_layer and n not in duplicate_page_numbers
+            n for n, t in texts.items() if not t.has_text_layer and n not in duplicate_page_numbers
         ),
         duplicate_files=[
             DuplicateFile(file_id=fid, duplicate_of_file_id=orig)

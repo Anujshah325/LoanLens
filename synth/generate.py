@@ -60,6 +60,7 @@ def generate_dataset(
     personas_arg: str | None = None,
     months: int = 12,
     layouts_arg: str | None = None,
+    images_ratio: float = 0.0,
     out_dir: Path | None = None,
 ) -> Path:
     """Generate `count` synthetic cases deterministically under `out_dir / name`."""
@@ -67,6 +68,8 @@ def generate_dataset(
         raise ValueError("count must be >= 1")
     if months < 1:
         raise ValueError("months must be >= 1")
+    if not 0.0 <= images_ratio <= 1.0:
+        raise ValueError("images_ratio must be in [0.0, 1.0]")
 
     base_out = out_dir if out_dir is not None else Path("synth/output")
     dataset_dir = base_out / name
@@ -103,7 +106,7 @@ def generate_dataset(
             months=months,
         )
         combined_pdf, ground_truth, per_doc_files, files_manifest = assemble_case_documents(
-            sim_case, case_rng
+            sim_case, case_rng, images_ratio=images_ratio
         )
         write_case_outputs(
             dataset_dir=dataset_dir,
@@ -137,6 +140,7 @@ def main() -> None:
     parser.add_argument("--personas", type=str, default=None)
     parser.add_argument("--months", type=int, default=12)
     parser.add_argument("--layouts", type=str, default=None)
+    parser.add_argument("--images-ratio", type=float, default=0.0)
     parser.add_argument("--out-dir", type=Path, default=Path("synth/output"))
     args = parser.parse_args()
 
@@ -147,6 +151,7 @@ def main() -> None:
         personas_arg=args.personas,
         months=args.months,
         layouts_arg=args.layouts,
+        images_ratio=args.images_ratio,
         out_dir=args.out_dir,
     )
     print(f"Generated {args.count} synthetic cases at {out_path}")

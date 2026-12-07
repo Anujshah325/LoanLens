@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE (Phase-1 v1; Phase-2/3 doc types & P1-15 image rendering in later tasks) | 1 (P1-02), extended in 2–3 | `synth/{generate.py, personas.py, ledger_sim.py, layouts/, docs/, ground_truth.py}`, output in `synth/output/` (git-ignored) |
+| DONE (Phase-1 v1 PDFs + P1-15 degraded PNG/JPEG/image-only PDF rendering; Phase-2/3 doc types later) | 1 (P1-02, P1-15), extended in 2–3 | `synth/{generate.py, personas.py, ledger_sim.py, ground_truth.py, layouts/, docs/{builders.py, image_render.py}}`, output in `synth/output/` (git-ignored) |
 
 ## 1. Purpose
 Produce realistic, **fully fictional** borrower document sets (combined PDFs, per-document files and images) with **known truth**, so we can develop, test and measure LoanLens without real borrower data (R-17, D-004). The generator is as important as the product: its ground truth is how we prove accuracy (M15).

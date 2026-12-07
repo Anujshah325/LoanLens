@@ -44,6 +44,9 @@ class PageText:
     # Word boxes {text, x0, x1, top, bottom} kept from the same parse, so extractors (M06) don't
     # parse the page a second time. Not persisted.
     words: tuple[dict[str, Any], ...] = field(default=(), compare=False, repr=False)
+    vision_confidence: Decimal | None = None
+    vision_prompt_version: str | None = None
+    vision_signals: dict[str, Any] = field(default_factory=dict, compare=False)
 
 
 @dataclass

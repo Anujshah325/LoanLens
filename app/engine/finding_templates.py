@@ -117,6 +117,15 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "Pages could not be read",
         "{count} page(s) have no readable text and were not analysed.",
     ),
+    "FND_DOC_VISION_TRANSCRIBED": (
+        "Pages read via vision transcription",
+        "{count} page(s) were transcribed verbatim by vision AI from images/scans; "
+        "verify critical values.",
+    ),
+    "FND_DOC_VISION_LOW_LEGIBILITY": (
+        "Low legibility on vision-transcribed pages",
+        "{count} vision-transcribed page(s) had low legibility confidence or illegible cells.",
+    ),
     "FND_DOC_TYPE_MISMATCH": (
         "Document content differs from its label",
         "A file labelled {declared} contains a {observed} ({mismatch}).",

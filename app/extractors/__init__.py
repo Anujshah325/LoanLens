@@ -27,6 +27,8 @@ class ExtractionInput:
     balance_ok_min: Decimal
     balance_ok_partial_min: Decimal
     page_words: dict[int, Any] = field(default_factory=dict)  # from the page reader
+    page_texts: dict[int, str] = field(default_factory=dict)  # for LLM_VISION pipe tables
+    vision_pages: set[int] = field(default_factory=set)
 
 
 class Extractor(Protocol):
@@ -49,6 +51,8 @@ class BankStatementExtractor:
             balance_ok_min=data.balance_ok_min,
             balance_ok_partial_min=data.balance_ok_partial_min,
             page_words=data.page_words,
+            page_texts=data.page_texts,
+            vision_pages=data.vision_pages,
         )
 
 

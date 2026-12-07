@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE for PDFs (P1-05); split/verify real since P1-06 (`SplitterPipeline`); extraction from P1-07; images in P1-15 | 1 (P1-05 PDFs, both modes; P1-15 images) | `app/api/routers/submissions.py`, `app/services/submission_service.py`, `app/services/ingestion_service.py`, `app/tasks/ingestion.py`, `app/core/storage.py`, `app/core/task_names.py`, `app/repositories/submissions_repo.py` |
+| DONE (P1-05 PDFs, P1-06 SplitterPipeline, P1-07 bank extraction, P1-15 JPEG/PNG images + Pillow validation; legacy retired in P1-14) | 1 (P1-05, P1-15) | `app/api/routers/submissions.py`, `app/services/submission_service.py`, `app/services/ingestion_service.py`, `app/tasks/ingestion.py`, `app/core/storage.py`, `app/core/task_names.py`, `app/repositories/submissions_repo.py` |
 
 ## 1. Purpose
 Receive the borrower's documents safely in either of the two ways (D-031) — **one combined PDF** or **one labelled file per document** (PDF or image), or a mix — keep every version (D-013), validate each file, and run the ingestion pipeline (page text → split/verify → extract) before handing over to the analysis workflow.
@@ -16,8 +16,8 @@ Receive the borrower's documents safely in either of the two ways (D-031) — **
 
 Out of scope: page classification and vision transcription logic (M05), extraction (M06), analysis (M12).
 
-## 3. Current implementation (legacy)
-`document_service.py` + `worker.py::process_document_task`: one PDF per "document", key `{borrower_id}/{doc_id}.pdf`, 20 MB limit, magic bytes check, SHA-256, `parse_financial_evidence`, status strings on `document_evidence`. Local upload saves to `uploads/{doc_id}.pdf`. See CURRENT_STATE §4.
+## 3. Current implementation
+Legacy `document_service.py` and `process_document_task` were retired in `P1-14`. All ingestion runs through `submission_service.py` + `ingestion_service.py` + `app/tasks/ingestion.py` for both PDFs and PNG/JPEG images (validated via Pillow for `>= IMAGE_MIN_SIDE_PX`, `800` px). Presigned POST upload with exact `Content-Type` and byte range conditions was verified end-to-end via browser XHR in live Playwright E2E against a local HTTP S3 emulator (`D-057`..`D-060`).
 
 ## 4. Target design
 ### 4.1 Upload flow (API_SPEC §2.3)

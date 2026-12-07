@@ -73,9 +73,7 @@ _EXTENSIONS: dict[str, str] = {
     "image/jpeg": "jpg",
     "image/png": "png",
 }
-# Images are part of the design (D-032) but only accepted from P1-15, when vision transcription
-# exists. Until then they are refused up front instead of failing later in ingestion.
-SUPPORTED_CONTENT_TYPES: frozenset[str] = frozenset({"application/pdf"})
+SUPPORTED_CONTENT_TYPES: frozenset[str] = frozenset({"application/pdf", "image/jpeg", "image/png"})
 
 _TERMINAL_APP_STATUSES = frozenset(
     {str(ApplicationStatus.REFERRED_FOR_SANCTION), str(ApplicationStatus.REJECTED)}

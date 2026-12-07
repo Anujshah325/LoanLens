@@ -301,14 +301,18 @@ async def submit_decision(
             },
         )
 
+    app_id_str = str(app_row.id)
+    run_id = current_run.id
     resume_payload: dict[str, object] = {
         "decision": str(decision),
         "comments": cleaned_comments or None,
         "reviewer_id": str(reviewer.id),
     }
-    enqueue_decision_resume(current_run.id, resume_payload)
+    # Release any FOR UPDATE row lock held on `loan_applications` before dispatching the task.
+    await db.rollback()
+    enqueue_decision_resume(run_id, resume_payload)
     return {
         "status": "ACCEPTED",
-        "application_id": str(app_row.id),
+        "application_id": app_id_str,
         "expected_status": str(RESULTING_STATUS[decision]),
     }

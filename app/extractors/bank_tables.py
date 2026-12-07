@@ -215,14 +215,10 @@ def read_ruled_table(page: Any, page_number: int, expected_cols: int | None) -> 
             continue
         for i, row in enumerate(rows):
             if is_header_row(row):
-                return RawTable(
-                    page_number, "lines", row, [RawRow(r) for r in rows[i + 1 :]]
-                )
+                return RawTable(page_number, "lines", row, [RawRow(r) for r in rows[i + 1 :]])
         for i, row in enumerate(rows[:-1]):
             if looks_like_header(row, rows[i + 1]):
-                return RawTable(
-                    page_number, "lines", row, [RawRow(r) for r in rows[i + 1 :]]
-                )
+                return RawTable(page_number, "lines", row, [RawRow(r) for r in rows[i + 1 :]])
         if expected_cols and all(len(r) == expected_cols for r in rows):
             return RawTable(page_number, "lines", None, [RawRow(r) for r in rows])
     return None
@@ -341,3 +337,31 @@ def read_word_table_from_words(
         rows.append(RawRow(values, gap))
         prev_bottom = bottom
     return RawTable(page_number, "words", header, rows, ColumnGeometry(spans))
+
+
+_PIPE_SEP_RE = re.compile(r"^[\s|:-]+$")
+
+
+def read_pipe_table(page_text: str, page_number: int, expected_cols: int | None) -> RawTable | None:
+    """Markdown pipe-table reader for LLM_VISION transcribed pages (`| col | col |`)."""
+    parsed_rows: list[list[str]] = []
+    for raw_line in page_text.splitlines():
+        stripped = raw_line.strip()
+        if "|" not in stripped or _PIPE_SEP_RE.match(stripped):
+            continue
+        inner = stripped.strip("|")
+        cells = [_clean(c) for c in inner.split("|")]
+        if len(cells) >= 3 and any(cells):
+            parsed_rows.append(cells)
+
+    if not parsed_rows or max(len(r) for r in parsed_rows) < 4:
+        return None
+    for i, row in enumerate(parsed_rows):
+        if is_header_row(row):
+            return RawTable(page_number, "pipe", row, [RawRow(r) for r in parsed_rows[i + 1 :]])
+    for i, row in enumerate(parsed_rows[:-1]):
+        if looks_like_header(row, parsed_rows[i + 1]):
+            return RawTable(page_number, "pipe", row, [RawRow(r) for r in parsed_rows[i + 1 :]])
+    if expected_cols and all(len(r) == expected_cols for r in parsed_rows):
+        return RawTable(page_number, "pipe", None, [RawRow(r) for r in parsed_rows])
+    return None

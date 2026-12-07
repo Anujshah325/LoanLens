@@ -34,6 +34,7 @@ from app.engine.policy import PolicyProfileSpec, evaluate_tier
 from app.prompts import classifier as classifier_prompt
 from app.prompts import column_mapper as column_mapper_prompt
 from app.prompts import splitter as splitter_prompt
+from app.prompts import vision as vision_prompt
 from app.repositories.analysis_repo import AnalysisRun, Finding
 from app.repositories.applications_repo import (
     get_application_by_id,
@@ -63,6 +64,7 @@ def prompt_versions() -> dict[str, str]:
         "splitter": splitter_prompt.PROMPT_VERSION,
         "column_mapper": column_mapper_prompt.PROMPT_VERSION,
         "classifier": classifier_prompt.PROMPT_VERSION,
+        "vision": vision_prompt.PROMPT_VERSION,
     }
 
 

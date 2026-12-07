@@ -13,7 +13,8 @@ from decimal import Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import DocumentType, FindingSource
+from app.core.config import settings
+from app.domain.enums import DocumentType, FindingSource, TextMethod
 from app.engine.inputs import Metric
 from app.engine.policy import PolicyProfileSpec
 from app.engine.reconciliation import (
@@ -93,6 +94,20 @@ async def build_reconciliation_input(
         for p in pages
         if not p.has_text_layer and (p.signals or {}).get("reason") != "duplicate_file"
     ]
+    vision_pages = [p.page_number for p in pages if p.text_method == str(TextMethod.LLM_VISION)]
+    low_legibility = [
+        p.page_number
+        for p in pages
+        if p.text_method == str(TextMethod.LLM_VISION)
+        and (
+            bool((p.signals or {}).get("low_legibility"))
+            or int((p.signals or {}).get("illegible_count") or 0) > 0
+            or (
+                p.vision_confidence is not None
+                and p.vision_confidence < settings.VISION_MIN_CONFIDENCE
+            )
+        )
+    ]
     duplicates = sorted(
         {p.file_id for p in pages if (p.signals or {}).get("reason") == "duplicate_file"},
         key=str,
@@ -123,6 +138,8 @@ async def build_reconciliation_input(
         missing_required_documents=missing,
         unknown_page_numbers=unknown,
         image_only_page_numbers=image_only,
+        vision_page_numbers=vision_pages,
+        low_legibility_vision_pages=low_legibility,
         duplicate_file_ids=duplicates,
         invalid_files=[(f.id, f.failure_code or "UNKNOWN") for f in files if f.status == "INVALID"],
         identities=identities,

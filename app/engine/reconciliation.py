@@ -110,6 +110,8 @@ class ReconciliationInput:
     missing_required_documents: list[DocumentType] = field(default_factory=list)
     unknown_page_numbers: list[int] = field(default_factory=list)
     image_only_page_numbers: list[int] = field(default_factory=list)
+    vision_page_numbers: list[int] = field(default_factory=list)
+    low_legibility_vision_pages: list[int] = field(default_factory=list)
     duplicate_file_ids: list[uuid.UUID] = field(default_factory=list)
     invalid_files: list[tuple[uuid.UUID, str]] = field(default_factory=list)  # (file_id, code)
     identities: list[ObservedIdentity] = field(default_factory=list)
@@ -575,6 +577,18 @@ def _completeness(b: _Builder) -> None:
             "FND_DOC_IMAGE_ONLY_PAGES",
             [b.page_citation(p) for p in inp.image_only_page_numbers[:MAX_TXN_CITATIONS]],
             {"count": len(inp.image_only_page_numbers)},
+        )
+    if inp.vision_page_numbers:
+        b.add(
+            "FND_DOC_VISION_TRANSCRIBED",
+            [b.page_citation(p) for p in inp.vision_page_numbers[:MAX_TXN_CITATIONS]],
+            {"count": len(inp.vision_page_numbers)},
+        )
+    if inp.low_legibility_vision_pages:
+        b.add(
+            "FND_DOC_VISION_LOW_LEGIBILITY",
+            [b.page_citation(p) for p in inp.low_legibility_vision_pages[:MAX_TXN_CITATIONS]],
+            {"count": len(inp.low_legibility_vision_pages)},
         )
     for doc in inp.documents:
         if doc.type_verified is False:

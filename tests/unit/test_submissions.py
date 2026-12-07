@@ -110,7 +110,7 @@ def test_magic_bytes_are_checked_before_size(tmp_path):
     assert result.failure_code == "ERR_FILE_INVALID"
 
 
-def test_images_are_never_valid_before_p1_15(tmp_path):
+def test_corrupt_image_bytes_rejected(tmp_path):
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
     assert _check(_write(tmp_path, png, "f.png"), "image/png").failure_code == "ERR_FILE_INVALID"
 
@@ -287,7 +287,7 @@ async def test_underwriter_cannot_open_or_upload():
 
 
 @pytest.mark.asyncio
-async def test_image_content_type_rejected_until_p1_15():
+async def test_unsupported_image_content_type_rejected():
     intake = _reviewer(ReviewerRole.INTAKE)
     app_row = _app_row(intake.id)
     try:
@@ -299,10 +299,71 @@ async def test_image_content_type_rejected_until_p1_15():
                 resp = await client.post(
                     f"/api/v1/applications/{app_row.id}/submissions/{uuid.uuid4()}"
                     "/files/presigned-url",
-                    json={"original_filename": "scan.jpg", "content_type": "image/jpeg"},
+                    json={"original_filename": "scan.gif", "content_type": "image/gif"},
                 )
         assert resp.status_code == 422
         assert resp.json()["error"]["code"] == "ERR_UNSUPPORTED_FILE_TYPE"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("filename", "content_type"),
+    [("scan.jpg", "image/jpeg"), ("scan.png", "image/png")],
+)
+async def test_jpeg_and_png_content_types_accepted(filename: str, content_type: str):
+    from datetime import UTC, datetime
+
+    from app.domain.enums import SubmissionStatus
+    from app.repositories.submissions_repo import Submission
+
+    intake = _reviewer(ReviewerRole.INTAKE)
+    app_row = _app_row(intake.id)
+    sub_row = Submission(
+        id=uuid.uuid4(),
+        application_id=app_row.id,
+        version_no=1,
+        status=str(SubmissionStatus.PENDING_UPLOAD),
+        file_count=0,
+        uploaded_by=intake.id,
+        created_at=datetime.now(UTC),
+    )
+    try:
+        with (
+            patch(
+                "app.services.submission_service.get_application_by_id",
+                AsyncMock(return_value=app_row),
+            ),
+            patch(
+                "app.services.submission_service.get_submission_for_update",
+                AsyncMock(return_value=sub_row),
+            ),
+            patch(
+                "app.services.submission_service.count_files_for_submission",
+                AsyncMock(return_value=0),
+            ),
+            patch(
+                "app.services.submission_service.get_max_file_index",
+                AsyncMock(return_value=0),
+            ),
+            patch(
+                "app.services.submission_service.insert_submission_file",
+                AsyncMock(),
+            ),
+            patch(
+                "app.services.submission_service.storage.generate_presigned_upload",
+                return_value={"url": "http://localhost:9000/bucket", "fields": {"key": "k"}},
+            ),
+        ):
+            async with await _client(intake) as client:
+                resp = await client.post(
+                    f"/api/v1/applications/{app_row.id}/submissions/{sub_row.id}"
+                    "/files/presigned-url",
+                    json={"original_filename": filename, "content_type": content_type},
+                )
+        assert resp.status_code == 201
+        assert resp.json()["upload"]["fields"]["key"] == "k"
     finally:
         app.dependency_overrides.clear()
 

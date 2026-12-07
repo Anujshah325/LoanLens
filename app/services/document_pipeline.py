@@ -21,13 +21,15 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import PolicyProfileNotFoundError
-from app.domain.enums import DocumentType, ExtractionStatus
+from app.domain.enums import DocumentType, ExtractionStatus, TextMethod
 from app.extractors import EXTRACTORS, ExtractionInput
 from app.extractors.bank_statement import BankRow, ExtractionResult, dedupe_statements
 from app.extractors.common import ExtractionIssue
+from app.prompts.vision import PROMPT_VERSION as VISION_PROMPT_VERSION
 from app.repositories.applications_repo import get_application_by_id
 from app.repositories.documents_repo import (
     delete_stale_split_rows,
+    load_vision_cache,
     upsert_documents,
     upsert_submission_pages,
 )
@@ -37,6 +39,11 @@ from app.services.policy_service import get_active_profile
 from app.splitter import LocalSubmissionFile, read_pages, split_and_verify
 from app.splitter.grouping import document_id_for
 from app.splitter.types import PageText, SplitResult
+from app.splitter.vision import (
+    CachedTranscription,
+    InMemoryTranscriptionCache,
+    vision_only_signals,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +60,16 @@ def _default_llm() -> Any | None:
     except Exception:
         # A misconfigured LLM must not stop ingestion: unclear pages stay UNKNOWN (R-12).
         logger.exception("Splitter LLM unavailable; unclear pages will stay UNKNOWN.")
+        return None
+
+
+def _default_vision_llm() -> Any | None:
+    try:
+        from app.services.llm import get_vision_llm
+
+        return get_vision_llm()
+    except Exception:
+        logger.exception("Vision LLM unavailable; image pages will stay NONE.")
         return None
 
 
@@ -130,8 +147,12 @@ def run_extractors(
             first_page_text=texts[doc.page_start].text,
             balance_ok_min=profile.balance_ok_min,
             balance_ok_partial_min=profile.balance_ok_partial_min,
-            page_words={
-                n: texts[n].words for n in range(doc.page_start, doc.page_end + 1)
+            page_words={n: texts[n].words for n in range(doc.page_start, doc.page_end + 1)},
+            page_texts={n: texts[n].text for n in range(doc.page_start, doc.page_end + 1)},
+            vision_pages={
+                n
+                for n in range(doc.page_start, doc.page_end + 1)
+                if texts[n].text_method == TextMethod.LLM_VISION
             },
         )
         try:
@@ -165,9 +186,7 @@ def run_extractors(
     return out
 
 
-def _txn_row(
-    submission_id: uuid.UUID, document_id: uuid.UUID, row: BankRow
-) -> dict[str, Any]:
+def _txn_row(submission_id: uuid.UUID, document_id: uuid.UUID, row: BankRow) -> dict[str, Any]:
     return {
         "id": uuid.uuid5(TXN_ID_NAMESPACE, f"{document_id}:{row.row_index}"),
         "document_id": document_id,
@@ -235,8 +254,8 @@ async def persist_split(
             "char_count": texts[c.page_number].char_count,
             "has_text_layer": texts[c.page_number].has_text_layer,
             "text_method": str(texts[c.page_number].text_method),
-            "vision_confidence": None,
-            "vision_prompt_version": None,
+            "vision_confidence": texts[c.page_number].vision_confidence,
+            "vision_prompt_version": texts[c.page_number].vision_prompt_version,
             "detected_type": str(c.detected_type),
             "confidence": c.confidence,
             "method": str(c.method),
@@ -269,8 +288,13 @@ async def persist_split(
 class SplitterPipeline:
     """M05 + M06 behind the ingestion `DocumentPipeline` seam."""
 
-    def __init__(self, llm_factory: Callable[[], Any | None] = _default_llm) -> None:
+    def __init__(
+        self,
+        llm_factory: Callable[[], Any | None] = _default_llm,
+        vision_llm_factory: Callable[[], Any | None] = _default_vision_llm,
+    ) -> None:
         self._llm_factory = llm_factory
+        self._vision_llm_factory = vision_llm_factory
 
     async def run(
         self,
@@ -281,7 +305,29 @@ class SplitterPipeline:
         files: list[LocalSubmissionFile],
     ) -> PipelineResult:
         profile = await _profile_inputs(db, application_id)
-        pages = await asyncio.to_thread(read_pages, files)
+        cached_rows = await load_vision_cache(
+            db,
+            checksums=list({f.file_checksum for f in files if f.file_checksum}),
+            prompt_version=VISION_PROMPT_VERSION,
+        )
+        cache = InMemoryTranscriptionCache(
+            {
+                (cs, page.page_in_file, VISION_PROMPT_VERSION): CachedTranscription(
+                    page_text=page.page_text,
+                    char_count=page.char_count,
+                    has_text_layer=page.has_text_layer,
+                    text_method=TextMethod(page.text_method),
+                    vision_confidence=page.vision_confidence,
+                    vision_prompt_version=page.vision_prompt_version,
+                    # Only the transcription's own signals: the row also holds that run's
+                    # classification (e.g. reason=duplicate_file), which is not reusable.
+                    signals=vision_only_signals(page.signals),
+                )
+                for cs, page in cached_rows
+            }
+        )
+        vision_llm = self._vision_llm_factory()
+        pages = await asyncio.to_thread(read_pages, files, vision=vision_llm, cache=cache)
         llm = self._llm_factory()
         result = await asyncio.to_thread(
             split_and_verify,
@@ -290,16 +336,12 @@ class SplitterPipeline:
             llm=llm,
             required_documents=profile.required_documents,
         )
-        extractions = await asyncio.to_thread(
-            run_extractors, result, files, pages, profile, llm
-        )
+        extractions = await asyncio.to_thread(run_extractors, result, files, pages, profile, llm)
         statuses = await persist_split(
             db, submission_id=submission_id, pages=pages, result=result, extractions=extractions
         )
         duplicate_files = {d.file_id for d in result.manifest.duplicate_files}
-        readable = sum(
-            1 for p in pages if p.has_text_layer and p.file_id not in duplicate_files
-        )
+        readable = sum(1 for p in pages if p.has_text_layer and p.file_id not in duplicate_files)
         logger.info(
             "Submission %s split into %d document(s); %d/%d page(s) readable",
             submission_id,

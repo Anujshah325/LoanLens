@@ -61,6 +61,7 @@ ERR_FILE_INVALID = "ERR_FILE_INVALID"
 ERR_FILE_ENCRYPTED = "ERR_FILE_ENCRYPTED"
 ERR_FILE_TOO_LARGE = "ERR_FILE_TOO_LARGE"
 ERR_FILE_TOO_MANY_PAGES = "ERR_FILE_TOO_MANY_PAGES"
+ERR_IMAGE_TOO_SMALL = "ERR_IMAGE_TOO_SMALL"
 # Per-submission failure codes: the submission and the application become FAILED.
 ERR_NO_VALID_FILES = "ERR_NO_VALID_FILES"
 ERR_NO_READABLE_TEXT = "ERR_NO_READABLE_TEXT"
@@ -120,12 +121,32 @@ def _pdf_page_count(path: Path) -> tuple[str | None, int | None]:
     return None, pages
 
 
+def _image_dimensions(path: Path) -> tuple[str | None, tuple[int, int] | None]:
+    """Verify image readability via Pillow and return EXIF-normalised `(width, height)`."""
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(path) as img:
+            img.verify()
+        with Image.open(path) as img:
+            transposed = ImageOps.exif_transpose(img)
+            return None, transposed.size
+    except Exception:
+        return ERR_FILE_INVALID, None
+
+
 def validate_file(
-    path: Path, content_type: str, *, max_bytes: int, max_pages: int
+    path: Path,
+    content_type: str,
+    *,
+    max_bytes: int,
+    max_pages: int,
+    min_image_side_px: int | None = None,
 ) -> FileCheck:
     """Validate one file (first failure wins, M04 §4.2 step 3a) and checksum it."""
     size = path.stat().st_size
     checksum = sha256_file(path)
+    min_side = settings.IMAGE_MIN_SIDE_PX if min_image_side_px is None else min_image_side_px
 
     def invalid(code: str, pages: int | None = None) -> FileCheck:
         return FileCheck(False, code, size, checksum, pages)
@@ -136,9 +157,14 @@ def validate_file(
         return invalid(ERR_FILE_INVALID)
     if size > max_bytes:
         return invalid(ERR_FILE_TOO_LARGE)
+    if content_type in ("image/jpeg", "image/png"):
+        err_code, dims = _image_dimensions(path)
+        if err_code is not None or dims is None:
+            return invalid(ERR_FILE_INVALID)
+        if min(dims[0], dims[1]) < min_side:
+            return invalid(ERR_IMAGE_TOO_SMALL)
+        return FileCheck(True, None, size, checksum, 1)
     if content_type != "application/pdf":
-        # Images arrive with P1-15 (Pillow + LLM vision). The API refuses them until then, so
-        # this is only reachable through manual data changes; never treat them as valid.
         return invalid(ERR_FILE_INVALID)
     code, pages = _pdf_page_count(path)
     if code is not None:
@@ -216,9 +242,7 @@ def enqueue_analysis(submission_id: uuid.UUID) -> None:
 SessionFactory = async_sessionmaker[AsyncSession] | Callable[[], Any]
 
 
-async def _lock(
-    db: AsyncSession, submission_id: uuid.UUID
-) -> tuple[Submission | None, Any]:
+async def _lock(db: AsyncSession, submission_id: uuid.UUID) -> tuple[Submission | None, Any]:
     """Lock application then submission (same order as the API) and return both."""
     sub = await get_submission_by_id(db, submission_id)
     if sub is None:
@@ -228,9 +252,7 @@ async def _lock(
     return sub, app_row
 
 
-async def _fail(
-    db: AsyncSession, sub: Submission, app_row: Any, code: str, message: str
-) -> None:
+async def _fail(db: AsyncSession, sub: Submission, app_row: Any, code: str, message: str) -> None:
     """Mark the submission FAILED, audit it and move the application to FAILED. Commits."""
     sub.status = str(SubmissionStatus.FAILED)
     sub.failure_code = code

@@ -29,6 +29,7 @@ from app.extractors.bank_tables import (
     is_header_row,
     map_header,
     mapping_complete,
+    read_pipe_table,
     read_ruled_table,
     read_word_table,
     read_word_table_from_words,
@@ -292,9 +293,7 @@ def _assemble(
             continue  # text before the first row (e.g. "B/F") or an undated amount line
         if raw.gap_before is not None and raw.gap_before > CONTINUATION_MAX_GAP:
             continue  # footer / note under the table
-        extra = " ".join(
-            v for f, v in named.items() if v and f in ("narration", "reference")
-        )
+        extra = " ".join(v for f, v in named.items() if v and f in ("narration", "reference"))
         others = [v for f, v in named.items() if v and f not in ("narration", "reference")]
         if extra and not others:
             last = drafts[-1].cells
@@ -433,11 +432,14 @@ def extract_bank_statement(
     balance_ok_min: Decimal = Decimal("0.98"),
     balance_ok_partial_min: Decimal = Decimal("0.90"),
     page_words: dict[int, Any] | None = None,
+    page_texts: dict[int, str] | None = None,
+    vision_pages: set[int] | None = None,
 ) -> ExtractionResult:
     """Extract one bank statement document.
 
     `pages` = (submission page_number, 1-based page_in_file) for every page of the document.
     `page_words` = word boxes per submission page from the page reader, if available.
+    `page_texts` / `vision_pages` = transcribed pipe tables for LLM_VISION / image pages.
     """
     issues: list[ExtractionIssue] = []
     meta = parse_header(first_page_text)
@@ -449,6 +451,9 @@ def extract_bank_statement(
     drafts: list[_Draft] = []
 
     page_words = page_words or {}
+    page_texts = page_texts or {}
+    vision_set = set(vision_pages or ())
+    is_image_file = pdf_path.suffix.lower() in {".jpg", ".jpeg", ".png"}
     pdf: Any = None
 
     def pdf_page(page_in_file: int) -> Any:
@@ -459,16 +464,25 @@ def extract_bank_statement(
 
     try:
         for page_number, page_in_file in pages:
-            # Word positions first: correct for ruled and unruled layouts, and with the words
-            # kept by the page reader (M05) the page is not parsed a second time. The ruled
-            # detector (slower, needs the parsed page) is the fallback.
-            if page_words.get(page_number):
+            # Vision-transcribed or image pages produce pipe tables in page_texts.
+            # Otherwise word positions first, ruled table detector second.
+            if page_number in vision_set or is_image_file:
+                table = read_pipe_table(
+                    page_texts.get(page_number, ""),
+                    page_number,
+                    len(header) if header else None,
+                )
+            elif page_words.get(page_number):
                 table = read_word_table_from_words(
                     list(page_words[page_number]), page_number, geometry
                 )
             else:
                 table = read_word_table(pdf_page(page_in_file), page_number, geometry)
-            if table is None or not table.rows:
+            if (
+                (table is None or not table.rows)
+                and page_number not in vision_set
+                and not is_image_file
+            ):
                 ruled = read_ruled_table(
                     pdf_page(page_in_file), page_number, len(header) if header else None
                 )

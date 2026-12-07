@@ -91,7 +91,16 @@ def classify_unclear_pages(pages: list[PageText], llm: Any | None) -> dict[int, 
         batch = pages[start : start + batch_size]
         wanted = {p.page_number for p in batch}
         try:
-            result = _invoke(llm, [(p.page_number, p.text[:max_chars]) for p in batch])
+            snippets = [
+                (
+                    p.page_number,
+                    "\n".join(line.rstrip() for line in p.text.splitlines() if line.strip())[
+                        :max_chars
+                    ],
+                )
+                for p in batch
+            ]
+            result = _invoke(llm, snippets)
         except Exception as exc:
             logger.warning(
                 "Splitter LLM failed for pages %s (prompt %s): %s",

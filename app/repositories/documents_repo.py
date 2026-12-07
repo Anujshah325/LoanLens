@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.repositories.submissions_repo import SubmissionFile
 from app.repositories.transactions_repo import BankTransaction
 
 _DOC_TYPES_SQL = (
@@ -208,14 +209,10 @@ async def upsert_submission_pages(db: AsyncSession, rows: list[dict[str, Any]]) 
         return
     stmt = pg_insert(SubmissionPage).values(rows)
     updatable = {
-        c: stmt.excluded[c]
-        for c in rows[0]
-        if c not in ("id", "submission_id", "page_number")
+        c: stmt.excluded[c] for c in rows[0] if c not in ("id", "submission_id", "page_number")
     }
     await db.execute(
-        stmt.on_conflict_do_update(
-            constraint="uq_submission_pages_sub_page", set_=updatable
-        )
+        stmt.on_conflict_do_update(constraint="uq_submission_pages_sub_page", set_=updatable)
     )
 
 
@@ -249,3 +246,26 @@ async def delete_stale_split_rows(
             Document.id.not_in(keep_document_ids) if keep_document_ids else True,
         )
     )
+
+
+async def load_vision_cache(
+    db: AsyncSession,
+    *,
+    checksums: list[str],
+    prompt_version: str,
+) -> list[tuple[str, SubmissionPage]]:
+    """Load prior LLM_VISION transcriptions keyed by file checksum (re-runs skip VLM calls)."""
+    if not checksums:
+        return []
+    stmt = (
+        select(SubmissionFile.file_checksum, SubmissionPage)
+        .join(SubmissionPage, SubmissionPage.file_id == SubmissionFile.id)
+        .where(
+            SubmissionFile.file_checksum.in_(checksums),
+            SubmissionPage.text_method == "LLM_VISION",
+            SubmissionPage.vision_prompt_version == prompt_version,
+        )
+        .order_by(SubmissionPage.page_number.asc())
+    )
+    result = await db.execute(stmt)
+    return [(cs, page) for cs, page in result.all() if cs is not None]

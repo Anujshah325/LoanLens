@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| PARTIAL (legacy JSON logging, request ids, LangSmith/MLflow hooks) | 1 (P1-13), extended in 2–3 | `app/core/logging.py`, `app/core/middleware.py`, `app/services/llm.py` (tracing tags), `eval/run.py`, `eval/metrics.py`, `eval/reports/` |
+| DONE for Phase-1 v1 (P1-13) + SC-11 vision eval (P1-15) | 1 (P1-13, P1-15), extended in 2–3 | `app/core/logging.py`, `app/core/middleware.py`, `app/services/llm.py` (tracing tags), `eval/{run.py, metrics.py, report.py}`, `eval/reports/`, `tests/unit/test_eval_harness.py` |
 
 ## 1. Purpose
 (a) Let developers and operators see what the system did (logs, traces, timings). (b) **Prove the AI works** by measuring accuracy against synthetic ground truth (M16) for every prompt/policy version — the evidence behind the success criteria SC-1…SC-10 in [VISION.md](../VISION.md).

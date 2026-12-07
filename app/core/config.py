@@ -31,7 +31,6 @@ class Settings(BaseSettings):
 
     # --- Security ---
     BOOTSTRAP_ADMIN_API_KEY: str | None = None
-    ADMIN_API_KEY: str | None = None
     # Comma-separated list of allowed CORS origins.
     # Example: "https://dashboard.example.com,https://admin.example.com"
     # Set to "*" ONLY during local development — never in production.
@@ -50,6 +49,9 @@ class Settings(BaseSettings):
     PRESIGNED_URL_EXPIRY_SECONDS: int = 3600
     # Dev-only direct multipart upload (streams to object storage, never local disk).
     ENABLE_LOCAL_UPLOAD: bool = False
+    # Passwordless per-role quick-login (D-061). Off unless explicitly enabled AND APP_ENV=dev,
+    # so a deployment that forgets to set APP_ENV never hands out ADMIN keys.
+    ENABLE_DEV_LOGIN: bool = False
     # Where the ingestion worker downloads files while validating them; always cleaned up.
     WORKER_TEMP_DIR: str = "uploads/"
 
@@ -84,9 +86,15 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
     NVIDIA_API_KEY: str | None = None
-    NVIDIA_MODEL: str = "z-ai/glm-5.2"
+    NVIDIA_MODEL: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     LLM_TIMEOUT_SECONDS: int = 120
     LLM_MAX_RETRIES: int = 3
+    ENABLE_VISION: bool = True
+    VISION_MODEL: str | None = None
+    VISION_RENDER_DPI: int = 200
+    # Parallel vision calls per submission (pages are still rendered one at a time).
+    VISION_MAX_CONCURRENCY: int = 4
+    VISION_MIN_CONFIDENCE: Decimal = Decimal("0.70")
 
     # --- AI Harness: LangSmith ---
     # Enable by setting LANGCHAIN_TRACING_V2=true and providing LANGCHAIN_API_KEY.
@@ -118,6 +126,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_COMPLETE: str = "20/minute"
     RATE_LIMIT_DECISION: str = "30/minute"
     RATE_LIMIT_READ: str = "120/minute"
+    RATE_LIMIT_DEV_LOGIN: str = "10/minute"
 
     # --- S3 / MinIO Configuration ---
     AWS_ACCESS_KEY_ID: str
@@ -130,9 +139,18 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "sqla+sqlite:///celery_broker.sqlite"
     CELERY_RESULT_BACKEND: str = "db+sqlite:///celery_backend.sqlite"
 
+    # --- Evaluation Harness (M15) ---
+    EVAL_DATABASE_URL: str | None = None
+
+    @property
+    def dev_login_enabled(self) -> bool:
+        """Quick-login needs both the explicit opt-in and APP_ENV=dev (D-061)."""
+        return self.ENABLE_DEV_LOGIN and self.APP_ENV == "dev"
+
     @property
     def async_database_url(self) -> str:
         from urllib.parse import quote_plus
+
         encoded_password = quote_plus(self.POSTGRES_PASSWORD)
         url = (
             f"postgresql+psycopg://{self.POSTGRES_USER}:{encoded_password}"
@@ -145,6 +163,7 @@ class Settings(BaseSettings):
     @property
     def sync_database_url(self) -> str:
         from urllib.parse import quote_plus
+
         encoded_password = quote_plus(self.POSTGRES_PASSWORD)
         url = (
             f"postgresql://{self.POSTGRES_USER}:{encoded_password}"
@@ -158,11 +177,11 @@ class Settings(BaseSettings):
     def langgraph_database_url(self) -> str:
         """
         Psycopg connection string specifically tuned for LangGraph's
-        AsyncPostgresSaver. Adds SSL, connection timeout, and TCP keepalives
-        to prevent Neon serverless from silently dropping idle connections
-        between the /workflows/start and /workflows/{id}/pending-proposal calls.
+        AsyncPostgresSaver with SSL, connection timeout, and TCP keepalives
+        to prevent serverless connection drops between pause and decision resume.
         """
         from urllib.parse import quote_plus
+
         encoded_password = quote_plus(self.POSTGRES_PASSWORD)
         # Defaults to `require` (Neon/managed Postgres) but honours an explicit POSTGRES_SSL,
         # e.g. `disable` for the docker-compose `db` service, which has no SSL. Previously this
@@ -222,6 +241,23 @@ class Settings(BaseSettings):
             return ("mock", None)
         model_attr = _PROVIDER_MODEL_ATTR.get(provider)
         return (provider, getattr(self, model_attr) if model_attr else None)
+
+    def vision_model_id(self) -> str | None:
+        """Return resolved vision-capable model id for the active provider, or None in mock."""
+        provider = self.LLM_PROVIDER.lower()
+        if not self.ENABLE_VISION or provider == "mock":
+            return None
+        key_attr = _PROVIDER_KEY_ATTR.get(provider)
+        if key_attr and not getattr(self, key_attr):
+            return None
+        if self.VISION_MODEL:
+            return self.VISION_MODEL.strip() or None
+        default_vision: dict[str, str] = {
+            "openai": "gpt-4o",
+            "anthropic": self.ANTHROPIC_MODEL,
+            "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        }
+        return default_vision.get(provider)
 
     WEBHOOK_URL: str | None = None
     WEBHOOK_SECRET: str | None = None

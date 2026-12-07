@@ -8,12 +8,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import get_current_reviewer, require_role
 from app.api.errors import register_error_handlers
 from app.api.routers.admin import router as admin_router
 from app.api.routers.audit import router as audit_v2_router
-from app.api.routes import router as legacy_router
+from app.api.routers.reviews import router as reviews_router
+from app.api.routers.submissions import router as submissions_router
+from app.core.config import Settings
 from app.core.database import get_db
 from app.core.errors import ForbiddenError, InvalidApiKeyError, InvalidStateError
 from app.domain.enums import AuditEventType, ReviewerRole
@@ -27,8 +30,10 @@ from app.services.reviewer_service import (
     deactivate_reviewer,
     generate_api_key,
     hash_api_key,
+    issue_dev_operator_session,
     rotate_key,
 )
+from tests.unit.test_config_llm import _BASE_KWARGS
 
 
 def _make_reviewer(
@@ -283,7 +288,8 @@ async def test_http_auth_401_403_and_role_matrix():
     register_error_handlers(test_app)
     test_app.include_router(admin_router, prefix="/api/v1")
     test_app.include_router(audit_v2_router, prefix="/api/v1")
-    test_app.include_router(legacy_router, prefix="/api/v1")
+    test_app.include_router(reviews_router, prefix="/api/v1")
+    test_app.include_router(submissions_router, prefix="/api/v1")
 
     uw_dep = Depends(require_role(ReviewerRole.UNDERWRITER))
 
@@ -320,21 +326,31 @@ async def test_http_auth_401_403_and_role_matrix():
     uw_rev, _ = _make_reviewer(role=ReviewerRole.UNDERWRITER)
     admin_rev, _ = _make_reviewer(role=ReviewerRole.ADMIN)
 
-    # INTAKE cannot access admin or audit verify or resume
+    app_id = uuid.uuid4()
+    sub_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+
+    # INTAKE cannot access admin or audit verify or underwriter decision
     test_app.dependency_overrides[get_current_reviewer] = lambda: intake_rev
     async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as ac:
         assert (await ac.get("/api/v1/admin/reviewers")).status_code == 403
         assert (await ac.get("/api/v1/audit/verify")).status_code == 403
         assert (
-            await ac.post("/api/v1/workflows/t1/resume", json={"decision": "APPROVED"})
+            await ac.post(
+                f"/api/v1/applications/{app_id}/decision",
+                json={"decision": "APPROVED", "analysis_run_id": str(run_id)},
+            )
         ).status_code == 403
 
-    # UNDERWRITER cannot access admin or document upload
+    # UNDERWRITER cannot access admin or submission upload
     test_app.dependency_overrides[get_current_reviewer] = lambda: uw_rev
     async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as ac:
         assert (await ac.get("/api/v1/admin/reviewers")).status_code == 403
         assert (
-            await ac.post("/api/v1/documents/presigned-url", json={"borrower_id": "B-1"})
+            await ac.post(
+                f"/api/v1/applications/{app_id}/submissions/{sub_id}/files/presigned-url",
+                json={"original_filename": "a.pdf", "content_type": "application/pdf"},
+            )
         ).status_code == 403
         assert (await ac.get("/uw-only")).status_code == 200
 
@@ -347,7 +363,10 @@ async def test_http_auth_401_403_and_role_matrix():
     ):
         async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as ac:
             assert (
-                await ac.post("/api/v1/workflows/t1/resume", json={"decision": "APPROVED"})
+                await ac.post(
+                    f"/api/v1/applications/{app_id}/decision",
+                    json={"decision": "APPROVED", "analysis_run_id": str(run_id)},
+                )
             ).status_code == 403
             r_list = await ac.get("/api/v1/admin/reviewers")
             assert r_list.status_code == 200
@@ -402,3 +421,190 @@ async def test_admin_router_create_rotate_deactivate():
     assert r_rot.status_code == 200
     assert r_rot.json()["api_key"].startswith("ll_new_key")
     assert r_deact.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_issue_dev_operator_session_creates_distinct_roles_and_rotates(fresh_dev_keys):
+    db = _mock_db()
+
+    with (
+        patch(
+            "app.services.reviewer_service.get_reviewer_by_email",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as audit_mock,
+    ):
+        intake_rev, intake_key = await issue_dev_operator_session(db, role=ReviewerRole.INTAKE)
+        uw_rev, uw_key = await issue_dev_operator_session(db, role=ReviewerRole.UNDERWRITER)
+
+    assert intake_key.startswith("ll_")
+    assert uw_key.startswith("ll_")
+    assert intake_key != uw_key
+    assert intake_rev.email != uw_rev.email
+    assert intake_rev.role == str(ReviewerRole.INTAKE)
+    assert uw_rev.role == str(ReviewerRole.UNDERWRITER)
+    assert audit_mock.call_args_list[0].kwargs["event_type"] == AuditEventType.REVIEWER_CREATED
+
+    # Existing inactive dev reviewer gets reactivated + key rotated without changing identity.
+    existing, old_key = _make_reviewer(role=ReviewerRole.INTAKE, is_active=False)
+    old_hash = hash_api_key(old_key)
+    with (
+        patch(
+            "app.services.reviewer_service.get_reviewer_by_email",
+            new_callable=AsyncMock,
+            return_value=existing,
+        ),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as rot_audit,
+    ):
+        rotated_rev, new_key = await issue_dev_operator_session(db, role=ReviewerRole.INTAKE)
+
+    assert rotated_rev.id == existing.id
+    assert rotated_rev.is_active is True
+    assert new_key != old_key
+    assert rotated_rev.api_key_hash != old_hash
+    assert rot_audit.call_args.kwargs["event_type"] == AuditEventType.API_KEY_ROTATED
+
+
+@pytest.mark.asyncio
+async def test_issue_dev_operator_session_concurrent_first_login_rotates_the_winner(
+    fresh_dev_keys,
+):
+    """Two first logins for one role race on the unique email: the loser rotates the winner's
+    key instead of failing with a 500."""
+    db = _mock_db()
+    winner, _ = _make_reviewer(role=ReviewerRole.UNDERWRITER)
+
+    async def lose_the_race(_db, _reviewer):
+        raise IntegrityError("INSERT", {}, Exception("duplicate key value (email)"))
+
+    with (
+        patch(
+            "app.services.reviewer_service.get_reviewer_by_email",
+            new_callable=AsyncMock,
+            side_effect=[None, winner],
+        ),
+        patch("app.services.reviewer_service.insert_reviewer", side_effect=lose_the_race),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as audit,
+    ):
+        reviewer, key = await issue_dev_operator_session(db, role=ReviewerRole.UNDERWRITER)
+
+    assert reviewer is winner and reviewer.api_key_hash == hash_api_key(key)
+    assert audit.call_args.kwargs["event_type"] == AuditEventType.API_KEY_ROTATED
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("enabled", "env", "expected"),
+    [
+        (False, "dev", False),  # default: an unset flag keeps quick-login off even in dev
+        (True, "dev", True),
+        (True, "prod", False),
+        (True, "staging", False),
+        (True, "test", False),
+    ],
+)
+def test_dev_login_needs_flag_and_dev_env(enabled, env, expected):
+    s = Settings(
+        **_BASE_KWARGS,
+        ENABLE_DEV_LOGIN=enabled,
+        APP_ENV=env,
+        LLM_PROVIDER="openai",
+        OPENAI_API_KEY="sk-test",
+    )
+    assert s.dev_login_enabled is expected
+
+
+def test_dev_login_is_off_by_default():
+    assert Settings.model_fields["ENABLE_DEV_LOGIN"].default is False
+
+
+@pytest.fixture
+def fresh_dev_keys(monkeypatch):
+    from app.services import reviewer_service
+
+    monkeypatch.setattr(reviewer_service, "_dev_session_keys", {})
+    return reviewer_service._dev_session_keys
+
+
+@pytest.mark.asyncio
+async def test_dev_login_second_tab_reuses_the_key_instead_of_rotating(fresh_dev_keys):
+    """Two tabs on one role: the second login returns the same, still-valid key (no rotation,
+    no write), so the first tab is not logged out."""
+    db = _mock_db()
+    created: dict[str, Reviewer] = {}
+
+    async def by_email(_db, _email):
+        return created.get("r")
+
+    async def insert(_db, reviewer):
+        created["r"] = reviewer
+
+    with (
+        patch("app.services.reviewer_service.get_reviewer_by_email", side_effect=by_email),
+        patch("app.services.reviewer_service.insert_reviewer", side_effect=insert),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as audit,
+    ):
+        first, key1 = await issue_dev_operator_session(db, role=ReviewerRole.INTAKE)
+        second, key2 = await issue_dev_operator_session(db, role=ReviewerRole.INTAKE)
+
+    assert key1 == key2 and first is second
+    assert second.api_key_hash == hash_api_key(key1)
+    assert audit.await_count == 1  # only REVIEWER_CREATED; the second tab wrote nothing
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["rotated_elsewhere", "deactivated", "role_changed"])
+async def test_dev_login_issues_a_new_key_when_the_cached_one_is_no_longer_valid(
+    fresh_dev_keys, change
+):
+    reviewer, old_key = _make_reviewer(role=ReviewerRole.UNDERWRITER)
+    fresh_dev_keys[ReviewerRole.UNDERWRITER] = old_key
+    if change == "rotated_elsewhere":
+        reviewer.api_key_hash = hash_api_key("ll_someone_rotated_it_via_the_admin_api")
+    elif change == "deactivated":
+        reviewer.is_active = False
+    else:
+        reviewer.role = str(ReviewerRole.INTAKE)
+
+    with (
+        patch(
+            "app.services.reviewer_service.get_reviewer_by_email",
+            new_callable=AsyncMock,
+            return_value=reviewer,
+        ),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as audit,
+    ):
+        _, new_key = await issue_dev_operator_session(_mock_db(), role=ReviewerRole.UNDERWRITER)
+
+    assert new_key != old_key and reviewer.api_key_hash == hash_api_key(new_key)
+    assert reviewer.is_active and reviewer.role == str(ReviewerRole.UNDERWRITER)
+    assert audit.call_args.kwargs["event_type"] == AuditEventType.API_KEY_ROTATED
+    assert fresh_dev_keys[ReviewerRole.UNDERWRITER] == new_key
+
+
+@pytest.mark.asyncio
+async def test_dev_login_race_loser_shares_the_winners_key(fresh_dev_keys):
+    winner, winner_key = _make_reviewer(role=ReviewerRole.ADMIN)
+    fresh_dev_keys[ReviewerRole.ADMIN] = winner_key  # the winning request stored its key
+    db = _mock_db()
+
+    async def lose_the_race(_db, _reviewer):
+        raise IntegrityError("INSERT", {}, Exception("duplicate key value (email)"))
+
+    with (
+        patch(
+            "app.services.reviewer_service.get_reviewer_by_email",
+            new_callable=AsyncMock,
+            side_effect=[None, winner],
+        ),
+        patch("app.services.reviewer_service.insert_reviewer", side_effect=lose_the_race),
+        patch("app.services.reviewer_service.append_event", new_callable=AsyncMock) as audit,
+    ):
+        reviewer, key = await issue_dev_operator_session(db, role=ReviewerRole.ADMIN)
+
+    assert reviewer is winner and key == winner_key
+    assert winner.api_key_hash == hash_api_key(winner_key)  # not rotated
+    audit.assert_not_awaited()
+    db.commit.assert_not_awaited()

@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE for PDF text (P1-06); vision in P1-15 | 1 (P1-06; vision P1-15) | `app/splitter/{types.py, page_text.py, rules.py, llm_fallback.py, grouping.py, verify.py, split.py}` (manifest built in `split.py`; `vision.py` in P1-15), `app/prompts/splitter.py`, `app/services/document_pipeline.py` (persistence) |
+| DONE (P1-06 PDF text & P1-15 LLM Vision transcription via `app/splitter/vision.py` & `app/prompts/vision.py`; legacy `parser.py` retired in P1-14) | 1 (P1-06, P1-15) | `app/splitter/{types.py, page_text.py, rules.py, llm_fallback.py, grouping.py, verify.py, split.py, vision.py}`, `app/prompts/{splitter.py, vision.py}`, `app/services/document_pipeline.py` (persistence) |
 
 ## 1. Purpose
 Turn a submission's files (D-031) into a **manifest of typed documents with page ranges**: read every page's text (PDF text layer, or **LLM vision transcription** for images and scanned pages — D-032), **split** unlabelled files into documents, and **verify** labelled files are what the uploader said. Every later citation points to a real page.
@@ -16,8 +16,9 @@ Turn a submission's files (D-031) into a **manifest of typed documents with page
 
 Out of scope: extracting values (M06), deciding severity of missing docs (M09/M11).
 
-## 3. Current implementation (legacy)
-None equivalent. `parser.extract_hierarchical_chunks` splits *one financial report* by section keywords; it will be retired in P1-14.
+## 3. Current implementation
+Legacy `parser.py` was retired in `P1-14`. All document splitting, verification, PDF text extraction, and LLM Vision transcription run through `app/splitter/` (`SplitterPipeline`).
+- Real-LLM evaluation on NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) achieved **SC-2 = 1.0000** on `dev_v1` (5 cases, `eval/reports/20261204T194602Z_dev_v1.md`) and **SC-11 = 1.0000** on degraded images & image-only PDFs in `vision_v1` (`eval/reports/20261204T195944Z_vision_v1.md`), plus live Celery/Playwright verification of PNG `APPLICATION_FORM` transcription (`FND_DOC_VISION_TRANSCRIBED`).
 
 ## 4. Target design
 ### 4.1 Page text (`page_text.py`)

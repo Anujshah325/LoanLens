@@ -118,6 +118,58 @@ class TestAuthMeEndpoint:
         assert "api_key_hash" not in body
         assert "api_key_prefix" not in body
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("env_name", "flag"),
+        [("prod", True), ("staging", True), ("test", True), ("dev", False)],
+    )
+    async def test_dev_login_disabled_unless_dev_and_opted_in(
+        self, api_client: AsyncClient, env_name: str, flag: bool, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def _db():
+            yield AsyncMock()
+
+        app.dependency_overrides[get_db] = _db
+        monkeypatch.setattr("app.api.routers.auth.settings.APP_ENV", env_name)
+        monkeypatch.setattr("app.api.routers.auth.settings.ENABLE_DEV_LOGIN", flag)
+
+        mode_resp = await api_client.get("/api/v1/auth/dev-mode")
+        assert mode_resp.status_code == 200
+        assert mode_resp.json() == {"dev_quick_login": False}
+
+        login_resp = await api_client.post("/api/v1/auth/dev-login", json={"role": "INTAKE"})
+        assert login_resp.status_code == 404
+        assert login_resp.json()["error"]["code"] == "ERR_NOT_FOUND"
+
+    @pytest.mark.asyncio
+    async def test_dev_login_issues_ephemeral_key_in_dev_mode(
+        self, api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def _db():
+            yield AsyncMock()
+
+        app.dependency_overrides[get_db] = _db
+        monkeypatch.setattr("app.api.routers.auth.settings.APP_ENV", "dev")
+        monkeypatch.setattr("app.api.routers.auth.settings.ENABLE_DEV_LOGIN", True)
+
+        dev_rev = _make_reviewer(ReviewerRole.UNDERWRITER)
+        with patch(
+            "app.api.routers.auth.issue_dev_operator_session",
+            new_callable=AsyncMock,
+            return_value=(dev_rev, "ll_dev_ephemeral_key_1234567890"),
+        ):
+            mode_resp = await api_client.get("/api/v1/auth/dev-mode")
+            assert mode_resp.status_code == 200
+            assert mode_resp.json() == {"dev_quick_login": True}
+
+            login_resp = await api_client.post(
+                "/api/v1/auth/dev-login", json={"role": "UNDERWRITER"}
+            )
+        assert login_resp.status_code == 200
+        payload = login_resp.json()
+        assert payload["api_key"] == "ll_dev_ephemeral_key_1234567890"
+        assert payload["reviewer"]["role"] == "UNDERWRITER"
+
 
 class TestReviewEndpointsRBACAndPayloads:
     @pytest.mark.asyncio

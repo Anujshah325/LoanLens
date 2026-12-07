@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| Bank statements DONE (P1-07); others NOT STARTED (legacy regex in `parser.py` to be retired) | Bank: 1 (P1-07) · GST/ITR: 2 · Financials/Bureau/KYC/Loans: 3 | `app/extractors/{__init__.py (registry), common.py, bank_tables.py, bank_statement.py}`, later `gst.py, itr.py, financials.py, bureau.py, kyc.py, loan_statement.py`; `app/prompts/column_mapper.py`; run by `app/services/document_pipeline.py` |
+| Bank statements DONE (P1-07; vision bank pages verified in P1-15); legacy `parser.py` retired in P1-14; GST/ITR Phase 2, others Phase 3 | Bank: 1 (P1-07/P1-15) · GST/ITR: 2 · Financials/Bureau/KYC/Loans: 3 | `app/extractors/{__init__.py (registry), common.py, bank_tables.py, bank_statement.py}`, later `gst.py, itr.py, financials.py, bureau.py, kyc.py, loan_statement.py`; `app/prompts/column_mapper.py`; run by `app/services/document_pipeline.py` |
 
 ## 1. Purpose
 Turn each document (pages from M05) into **typed, validated data** using deterministic code. The LLM may only help map unknown table headers to standard columns; it never reads or produces amounts (R-09).

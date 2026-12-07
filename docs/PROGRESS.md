@@ -7,13 +7,33 @@
 ## Snapshot
 | Item | Value |
 |---|---|
-| Current phase | **Phase 1 — Core Value** (in progress) |
-| **NEXT task** | **P1-13** Evaluation harness v1 — M15 ([ROADMAP.md](ROADMAP.md#p1-13-evaluation-harness-v1-m--m15)) |
-| Then | P1-13 → P1-15 → P1-14 |
-| Verified baseline | `uv run pytest` → **678 passed, 32 skipped, 1 warning** (2026-12-04, after FQ-1 + P1-12). The 32 skips are the real-Postgres tests (`test_submissions_postgres.py` (10), `test_workflow_postgres.py` (6), `test_bank_extraction_postgres.py` (4), `test_splitter_postgres.py` (4), `test_applications_postgres.py` (2), `test_reconciliation_postgres.py` (2), `test_classifier_postgres.py` (1), `test_metrics_postgres.py` (1), `test_audit_postgres.py` (1), `test_policy_sync_postgres.py` (1); require `TEST_DATABASE_URL`, not run in this environment). |
-| Last updated | 2026-12-04 — FQ-1 + P1-12 implemented and verified |
+| Current phase | **Phase 1 — Core Value (COMPLETE)** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`) |
+| **NEXT task** | **Phase 2 (`P2-01`+)** — GST & ITR extractors ([ROADMAP.md](ROADMAP.md)) |
+| Then | Phase 2 (GST/ITR) → Phase 3 (Financials/Bureau/KYC/Loans & AI review) → Phase 4 |
+| Verified baseline | `uv run pytest -q` → **572 passed, 33 skipped** (2026-12-07, after review fixes D-062/D-063); `-m postgres` on local Postgres 15: **33 passed / 33**, `alembic check` clean (2026-12-07); `@pytest.mark.postgres` on isolated Neon DB (`loanlens_test`): **33 passed / 33** (`32` non-E2E + `test_phase1_e2e_combined_pdf_and_labelled_image_via_http`, verified 2026-12-05 prior to `D-061`); Live Chrome E2E on `loanlens_eval`: **14 screenshots** captured & visually verified (`eval/screenshots/`), plus Landing Portal capture (`00_landing_portal_first.png`). |
+| Last updated | 2026-12-06 — Added Landing Portal + `APP_ENV=dev` One-Click Role Launch (`D-061`) |
 
 ## In progress / handoff notes
+
+**Review fixes (2026-12-07, D-062, D-063):**
+- Vision cache no longer re-uses classification signals (`vision_only_signals` in `app/splitter/vision.py`; signal order in `app/splitter/split.py`); test `test_cached_page_signals_never_override_the_fresh_classification`.
+- Dev quick-login now needs `ENABLE_DEV_LOGIN=true` **and** `APP_ENV=dev` (`settings.dev_login_enabled`), own rate limit `RATE_LIMIT_DEV_LOGIN`, race-safe first login. **Local `.env` must add `ENABLE_DEV_LOGIN=true`** for the frontend role launcher.
+- `ruff format` applied to the files touched in P1-13…P1-15/D-061.
+- Dev quick-login re-uses a role's still-valid key, so tabs no longer log each other out (D-064).
+- Vision calls run concurrently (`VISION_MAX_CONCURRENCY`, default 4; D-065).
+- `app/core/bootstrap.py` holds the start-up fixes; `app/main.py`, `app/worker.py` and `app/core/database.py` are now lint- and format-clean (D-066).
+
+**UX Improvement — Landing Portal & Dev Role Launcher (2026-12-06, D-061):**
+- Built backend `get_reviewer_by_email` (`app/repositories/reviewers_repo.py`), `issue_dev_operator_session` (`app/services/reviewer_service.py`), and `GET /api/v1/auth/dev-mode` + `POST /api/v1/auth/dev-login` (`app/api/routers/auth.py`, returning `404` outside `APP_ENV == "dev"`).
+- Updated frontend `D:\financial ai frontend`: added BFF `/api/auth/dev-mode` and `/api/auth/dev-login` routes sealing ephemeral keys inside `HttpOnly` cookies, replaced `/` auto-redirect (`src/app/page.tsx`) with LoanLens Landing Portal + One-Click Dev Role Cards (`INTAKE`, `UNDERWRITER`, `ADMIN`), and added `Back to LoanLens Home` link on `/login`.
+- Added backend tests (`tests/unit/test_identity_access.py`, `tests/integration/test_reviews_and_auth_api.py`) and frontend tests (`src/app/api/__tests__/bff-routes.test.ts`, `src/app/__tests__/landing-page.test.tsx`).
+
+**Phase 1 Completion (`P1-13` + `P1-15` + `P1-14`) handoff notes (2026-12-05):**
+- **P1-13 (M15 Evaluation Harness):** Built `eval/{run,metrics,report}.py` (`--llm stub|real`, `--limit`, `--tag`, `--dataset`), Markdown/JSON reports in `eval/reports/`, SC-1..SC-11 scoring (incl. SC-10 audit chain + tamper test in DB mode), deterministic memo number guard (`SC-8`), and unit tests (`tests/unit/test_eval_harness.py`).
+- **P1-15 (Images + LLM Vision):** Added `pillow` runtime dependency, EXIF/resolution normalization and `IMAGE_MIN_SIDE_PX` (`800`) validation, `app/prompts/vision.py`, `app/splitter/vision.py` (multimodal `ChatOpenAI` + `enable_thinking=False` for NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`, checksum+page+prompt cache), wired `vision_llm` across ingestion + `eval/run.py` (fixing synthetic checksum collision bug), added `--images-ratio` in `synth/generate.py` & `synth/docs/image_render.py`, and tested with `tests/unit/test_vision.py`, `tests/unit/test_submissions.py`, and `vision_v1` live eval (`SC-11=1.0000`, `SC-4=1.0000`).
+- **P1-14 (Legacy Retirement + E2E):** Retired legacy `/documents/*`, `/workflows/*`, legacy `/audit/*` routes, legacy graph/parser/service modules (`app/api/routes.py`, `app/services/{workflow,workflow_service,document_service,parser,prompts}.py`, `app/models/schemas.py`), legacy Celery tasks, legacy `AuditService`, `ADMIN_API_KEY`, and 11 legacy unit test files (retaining `DocumentEvidence` & `StrictAuditLedger` ORM definitions read-only per D-023). Fixed `migrations/env.py` `sqlalchemy.url` override and released the `SELECT ... FOR UPDATE` row lock before `enqueue_decision_resume` in `app/services/decision_service.py`. Added `tests/integration/test_phase1_e2e.py`.
+- **Full-Stack Verification:** Offline pytest (`558 passed, 33 skipped`), real-Postgres integration on isolated Neon `loanlens_test` (`33/33` `@pytest.mark.postgres` + `2` offline tests in `test_phase1_e2e.py`), DB-backed M15 eval on `loanlens_eval` (`SC-10=1.0000`), and live Chrome E2E against `D:\financial ai frontend` (`22` Vitest files / `96` tests + `typecheck` + `lint` + production `next build`, plus `14` Playwright screenshots in `eval/screenshots/`). Note: Docker Desktop was stopped in this environment, so live E2E used an isolated local HTTP S3 emulator (`:9000`) and SQLite Celery broker alongside real Neon Postgres and real NVIDIA NIM.
+- **Open items for Phase 2+:** Phase-2/3 document extractors (`GST_RETURN`, `ITR`, `FINANCIAL_STATEMENT`, `BUREAU_REPORT`, `KYC`, `LOAN_STATEMENT`), LLM `ai_review` node implementation (`M10`), and a Phase-4 recovery sweeper for `RUNNING` runs interrupted by a hard worker crash.
 
 **FQ-1 + P1-12 handoff notes (2026-12-04):**
 - Built:
@@ -274,6 +294,10 @@ Things the next agent should know:
 ## Done
 | Date | Task | Summary |
 |---|---|---|
+| 2026-12-05 | P1-14 | Retired legacy modules (`routes.py`, `workflow.py`, `workflow_service.py`, `document_service.py`, `parser.py`, `prompts.py`, `schemas.py`), legacy tasks, `AuditService`, `ADMIN_API_KEY`, and 11 legacy test files (kept read-only ORM definitions per D-023); fixed `migrations/env.py` URL override and `decision_service.submit_decision` lock release before Celery enqueue; added `tests/integration/test_phase1_e2e.py`; rewrote `CURRENT_STATE.md`. |
+| 2026-12-04 | P1-15 | Enabled JPEG/PNG image uploads + Pillow validation/normalization (`IMAGE_MIN_SIDE_PX=800`), added `app/prompts/vision.py` and `app/splitter/vision.py` (with checksum+page+prompt cache and NIM `nvidia/nemotron-3.5-super-vl-120b-a12b` multimodal support, D-057), added `synth/docs/image_render.py` (`--images-ratio`, D-058), updated `eval/run.py` checksum handling & vision metrics (`SC-11=1.0000`), and added `tests/unit/test_vision.py`. |
+| 2026-12-04 | P1-13 | Built M15 evaluation harness (`eval/{run,metrics,report}.py`) measuring `SC-1`–`SC-11` in stub and real LLM modes (in-memory and DB-backed with `SC-10` audit chain + tamper check), saved Markdown/JSON reports in `eval/reports/`, and added unit tests in `tests/unit/test_eval_harness.py`. |
+| 2026-12-04 | P1-12 + FQ-1 | Decisions, Credit Memo & Review Package (`M13`, `FQ-1`): `GET /auth/me`, Review Package & read endpoints (`/review`, `/manifest`, `/metrics`, `/findings`, `/transactions`, `/pages/{n}`, `/memo`), deterministic Draft & Final Markdown Credit Memo (`app/services/memo.py`, `content_hash`), SoD `POST /decision` -> `202` + `resume_analysis`, signed HMAC webhooks (`app/services/webhooks.py`, `app/tasks/webhooks.py`), `tests/unit/test_{memo,webhooks,review_package}.py` + `tests/integration/test_reviews_and_auth_api.py`. |
 | 2026-12-04 | FQ-1 + P1-12 | Caller identity endpoint (`GET /api/v1/auth/me`) + Decisions, Review Package, Credit Memo v1 & Signed Webhooks (M02, M13):
 - `app/api/routers/auth.py` + `serialize_reviewer()` in `app/services/reviewer_service.py` (shared with `admin.py`);
 - `app/api/routers/reviews.py` + `app/services/review_package.py`: `/applications/{id}/{review,manifest,metrics,findings,transactions,pages/{page_number},memo,decision}` with `?analysis_run_id=`, keyset cursor pagination, strict Pydantic `DecisionSubmitRequest`, `RATE_LIMIT_DECISION="30/minute"`;
@@ -367,13 +391,19 @@ Things the next agent should know:
 ## Dependencies added
 | Date | Package | Group | Reason |
 |---|---|---|---|
+| 2026-12-04 | `pillow` | runtime | P1-15 JPEG/PNG dimension validation, EXIF normalization, image downscaling, and synthetic image generation |
 | 2026-12-01 | `reportlab` | dev | P1-02 synthetic PDF generation (`synth/`) + resolves `BUG-16` |
 | 2026-12-01 | `pyyaml` | runtime | P1-03 policy profiles are YAML. It was already installed transitively; now declared explicitly because `app/` imports it (R-22) |
 | 2026-12-01 | `ruff` | dev | P0-08 linter/formatter (`E,F,I,B,UP`, line-length 100) |
 | 2026-12-01 | `alembic` | runtime | P0-07 schema migrations replacing `init_db()` inline DO-blocks |
 
 ## Evaluation results
-_None yet._ (Record SC-1…SC-10 numbers from M15 reports here with date, dataset, prompt versions.)
+| Date (UTC) | Dataset | Cases / Mode / Model | Prompt Versions | Key SC Results | Report |
+|---|---|---|---|---|---|
+| 2026-12-05T01:31:43Z | `dev_v1` (DB `loanlens_eval`, `postgres-sc10-check`) | 3 / `stub` | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0`, `vision:v1.0.0` | `SC-1=29.010s`, `SC-2=0.9737`, `SC-7=1.0000`, `SC-8=1.0000`, `SC-9=1.0000`, **`SC-10=1.0000` (chain + tamper PASS)** | [20261205T013322Z_dev_v1.md](../eval/reports/20261205T013322Z_dev_v1.md) |
+| 2026-12-04T19:56:44Z | `vision_v1` (`--images-ratio 1.0`, `vision-live-3-fixed`) | 3 / `real` (`nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b`) | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0`, `vision:v1.0.0` | `SC-1=72.615s`, **`SC-4=1.0000`** (0 mismatches), `SC-6=0.5000` (`1.0000` excl. Phase-2 GST/ITR), `SC-7=1.0000`, `SC-8=1.0000`, `SC-9=1.0000`, **`SC-11=1.0000`** | [20261204T195944Z_vision_v1.md](../eval/reports/20261204T195944Z_vision_v1.md) |
+| 2026-12-04T19:42:26Z | `dev_v1` (`nvidia-super-vl-real-5`) | 5 / `real` (`nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b`) | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0` | `SC-1=53.057s`, **`SC-2=1.0000`**, **`SC-3=1.0000`**, **`SC-4=0.9903`**, `SC-5=0.8333`, `SC-6=0.3750` (`1.0000` excl. Phase-2 GST/ITR), `SC-7=1.0000`, `SC-8=0.8000`, `SC-9=1.0000` | [20261204T194602Z_dev_v1.md](../eval/reports/20261204T194602Z_dev_v1.md) |
+| 2026-12-04T19:29:36Z | `dev_v1` (`baseline-50`) | 50 / `stub` | `splitter:v1.0.0`, `column_mapper:v1.0.0`, `classifier:v1.0.0` | `SC-1=1.222s`, `SC-2=0.9554`, **`SC-3=1.0000`**, `SC-4=0.0250` (stub), `SC-5=0.8000`, `SC-7=1.0000`, `SC-8=1.0000`, `SC-9=1.0000` | [20261204T193017Z_dev_v1.md](../eval/reports/20261204T193017Z_dev_v1.md) |
 
 ## Exceptions to rules
 _None._ (If the user tells you to deviate from a rule, record it here with date and scope.)

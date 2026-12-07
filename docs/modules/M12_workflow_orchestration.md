@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| Graph v2 DONE (P1-11); legacy graph still in `app/services/workflow.py` for the legacy endpoints until P1-14 | 0 (P0-04/05/06), 1 (P1-11) | `app/services/analysis_graph.py` (graph v2), `app/services/analysis_service.py` (run lifecycle + node work), `app/tasks/workflow.py` (Celery), `app/services/llm.py` (factory), `app/services/decision_service.py` (decision core, M13) |
+| DONE (Phase 1 graph v2 in `analysis_graph.py`; legacy `workflow.py`/`routes.py` retired in P1-14) | 0–1 (P1-11, P1-12, P1-14) | `app/services/analysis_graph.py`, `app/services/analysis_service.py`, `app/tasks/workflow.py`, `app/services/llm.py`, `app/services/decision_service.py`, `app/services/memo.py`, `app/services/webhooks.py` |
 
 ## 1. Purpose
 Run the analysis for one submission as a durable, checkpointed **LangGraph** state machine that always ends at the **human gate**, then records the decision when the underwriter responds.
@@ -120,10 +120,9 @@ Each node logs start/end with `analysis_run_id` and duration; LLM calls tagged w
   - it validates the payload, then **checks the decider before resuming** (active UNDERWRITER, not the creator). A rejected decision would otherwise be consumed past the gate and replayed by every later resume (D-055);
   - validation/forbidden errors are not retried.
 - **Follow-ups:**
-  - draft memo at `evaluate_policy` and final memo (P1-12);
-  - webhook on IN_REVIEW/decision (P1-12, M13 §4.4);
-  - recovery of a run left RUNNING by a hard-crashed worker (no sweeper yet);
-  - the API lifespan still compiles the legacy graph (P1-14).
+  - Draft and Final credit memos (M13, completed in P1-12) and signed webhooks on `IN_REVIEW`, `FAILED`, and decision completion (P1-12);
+  - Legacy workflow, lifespan `initialize_graph`, and `/workflows/*` routes retired in P1-14;
+  - Recovery sweeper for an orphaned `RUNNING` run if a worker hard-crashes mid-graph remains open for Phase 4.
 
 ## 8. Dependencies
 M03, M07–M11, M13, M14, M15.

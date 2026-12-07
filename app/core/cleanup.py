@@ -54,7 +54,11 @@ def run_cleanup(upload_dir: str = UPLOAD_DIR, retention_days: int = UPLOAD_RETEN
             if file.stat().st_mtime < cutoff:
                 file.unlink()
                 deleted += 1
-                logger.info("[ cleanup ] Deleted stale upload: %s (age > %d days)", file.name, retention_days)
+                logger.info(
+                    "[ cleanup ] Deleted stale upload: %s (age > %d days)",
+                    file.name,
+                    retention_days,
+                )
         except Exception as exc:
             logger.warning("[ cleanup ] Could not delete %s: %s", file.name, exc)
 

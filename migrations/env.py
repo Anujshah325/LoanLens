@@ -44,10 +44,15 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _database_url() -> str:
+    configured = config.attributes.get("sqlalchemy.url") or config.get_main_option("sqlalchemy.url")
+    return configured.strip() if configured and configured.strip() else settings.sync_database_url
+
+
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode using settings.sync_database_url."""
+    """Run migrations in 'offline' mode using configured or settings URL."""
     context.configure(
-        url=settings.sync_database_url,
+        url=_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -58,9 +63,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode using settings.sync_database_url."""
+    """Run migrations in 'online' mode using configured or settings URL."""
     connectable = create_engine(
-        settings.sync_database_url,
+        _database_url(),
         poolclass=pool.NullPool,
     )
 
