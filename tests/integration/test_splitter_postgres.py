@@ -51,7 +51,7 @@ class OtherLLM:
     def with_structured_output(self, schema):
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         from app.splitter.llm_fallback import LlmPageAnswer, LlmPageBatch
 
         numbers = [

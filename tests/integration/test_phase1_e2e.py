@@ -76,7 +76,7 @@ class _VisionStub:
         text_body = self._text
 
         class _R:
-            def invoke(self, _messages):
+            def invoke(self, _messages, config=None):
                 return VisionTranscription(
                     text=text_body,
                     legibility="0.95",

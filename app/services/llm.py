@@ -14,6 +14,7 @@ from langchain_openai import ChatOpenAI
 from tenacity import before_sleep_log, retry, stop_after_attempt, wait_exponential
 
 from app.core.config import settings
+from app.services.llm_usage import UsageCallbackHandler
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ def _build_provider_model(provider: str, model_id: str) -> BaseChatModel | None:
             api_key=settings.OPENAI_API_KEY,
             temperature=0,
             timeout=settings.LLM_TIMEOUT_SECONDS,
+            callbacks=[UsageCallbackHandler(provider, model_id)],
         )
     if provider == "anthropic" and settings.ANTHROPIC_API_KEY:
         logger.info("Using LLM provider: anthropic (%s)", model_id)
@@ -56,6 +58,7 @@ def _build_provider_model(provider: str, model_id: str) -> BaseChatModel | None:
             api_key=settings.ANTHROPIC_API_KEY,
             temperature=0,
             timeout=settings.LLM_TIMEOUT_SECONDS,
+            callbacks=[UsageCallbackHandler(provider, model_id)],
         )
     if provider == "nvidia" and settings.NVIDIA_API_KEY:
         logger.info("Using LLM provider: nvidia (%s)", model_id)
@@ -67,6 +70,7 @@ def _build_provider_model(provider: str, model_id: str) -> BaseChatModel | None:
             max_tokens=4096,
             timeout=settings.LLM_TIMEOUT_SECONDS,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            callbacks=[UsageCallbackHandler(provider, model_id)],
         )
     return None
 

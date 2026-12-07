@@ -169,7 +169,7 @@ class StubLLM:
         assert schema is TxnLabelBatch
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         if self.fail:
             raise RuntimeError("provider down")
         body = messages[1][1].split("<untrusted_document>\n", 1)[1].rsplit("\n</untrusted", 1)[0]

@@ -50,7 +50,7 @@ class _FakeVisionLLM:
         parent = self
 
         class _Runner:
-            def invoke(self, messages):
+            def invoke(self, messages, config=None):
                 parent.calls += 1
                 parent.last_messages = messages
                 if isinstance(parent._responses, Exception):
@@ -364,7 +364,7 @@ def test_synthetic_image_pipeline_end_to_end(tmp_path: Path, monkeypatch):
     class _CycleVisionLLM:
         def with_structured_output(self, schema):
             class _R:
-                def invoke(self, _messages):
+                def invoke(self, _messages, config=None):
                     txt = ordered_texts[call_idx["i"] % len(ordered_texts)]
                     call_idx["i"] += 1
                     return VisionTranscription(

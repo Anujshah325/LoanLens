@@ -14,6 +14,7 @@ from typing import Any
 
 from app.domain.enums import TxnCategory
 from app.services.memo import format_inr
+from eval.stats import Interval, bootstrap_ratio_interval, wilson_interval
 
 _INR_TOKEN_RE = re.compile(r"-?₹[0-9,]+\.[0-9]{2}")
 _SYSTEM_SOURCE = "SYSTEM"
@@ -89,6 +90,23 @@ class CaseEvalResult:
     emi_matched: bool | None
     label_mismatch_expected: bool | None
     label_mismatch_detected: bool | None
+    # EV-03 breakdowns (pages read by AI vision, all bank rows, which finding codes matched).
+    image_pages_correct: int = 0
+    image_pages_total: int = 0
+    bank_rows_ok: int = 0
+    bank_rows_total: int = 0
+    matched_codes: list[str] = field(default_factory=list)
+    planted_codes: list[str] = field(default_factory=list)
+    # EV-02 LLM usage and cost (filled by the harness from `eval.cost.summarize_case_usage`).
+    llm_calls: int = 0
+    llm_failed_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_inr: Decimal | None = None
+    unpriced_models: tuple[str, ...] = ()
+    llm_by_purpose: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Set when the pipeline refused the pack before analysis (e.g. no readable text).
+    rejected_reason: str | None = None
 
     @property
     def error_score(self) -> int:
@@ -237,22 +255,29 @@ def evaluate_case(inp: CaseEvaluationInput) -> CaseEvalResult:
     pred_page_by_num = {int(p["page_number"]): p for p in inp.pred_pages}
     pages_total = 0
     pages_correct = 0
+    image_pages_total = 0
+    image_pages_correct = 0
     image_pages: set[int] = set()
     for gt_p in inp.gt_pages:
         pnum = int(gt_p["page_number"])
         src = str(gt_p.get("source") or "pdf_text")
+        pred_p = pred_page_by_num.get(pnum)
+        is_correct = bool(pred_p and str(pred_p.get("detected_type")) == str(gt_p.get("doc_type")))
         if src == "image":
+            # SC-2 stays text-page only (as defined in M15); image pages are reported apart.
             image_pages.add(pnum)
+            image_pages_total += 1
+            image_pages_correct += int(is_correct)
             continue
         pages_total += 1
-        pred_p = pred_page_by_num.get(pnum)
-        if pred_p and str(pred_p.get("detected_type")) == str(gt_p.get("doc_type")):
-            pages_correct += 1
+        pages_correct += int(is_correct)
 
     held_out_rows_total = 0
     held_out_rows_ok = 0
     image_rows_total = 0
     image_rows_ok = 0
+    bank_rows_total = len(inp.pred_transactions)
+    bank_rows_ok = sum(1 for r in inp.pred_transactions if r.get("balance_check_ok") is True)
     for row in inp.pred_transactions:
         is_ok = bool(row.get("balance_check_ok") is True)
         if row.get("held_out"):
@@ -284,12 +309,14 @@ def evaluate_case(inp: CaseEvaluationInput) -> CaseEvalResult:
         allowed_codes.add("FND_DOC_TYPE_MISMATCH")
 
     findings_matched = 0
+    matched_codes: list[str] = []
     false_positives: list[str] = []
     phase1_deferred_fp = 0
     for f in non_system_findings:
         code = str(f["code"])
         if code in allowed_codes:
             findings_matched += 1
+            matched_codes.append(code)
         else:
             false_positives.append(code)
             vals = f.get("values") or {}
@@ -365,6 +392,12 @@ def evaluate_case(inp: CaseEvaluationInput) -> CaseEvalResult:
         emi_matched=emi_matched,
         label_mismatch_expected=inp.label_mismatch_expected,
         label_mismatch_detected=inp.label_mismatch_detected,
+        image_pages_correct=image_pages_correct,
+        image_pages_total=image_pages_total,
+        bank_rows_ok=bank_rows_ok,
+        bank_rows_total=bank_rows_total,
+        matched_codes=matched_codes,
+        planted_codes=planted_codes,
     )
 
 
@@ -437,8 +470,11 @@ def aggregate_evaluation(
     cit_tot = sum(c.citations_total for c in cases)
     sc7 = _ratio_dec(cit_ok, cit_tot)
 
-    memo_ok = sum(1 for c in cases if c.memo_numbers_valid)
-    sc8 = _ratio_dec(memo_ok, len(cases))
+    # SC-8 checks the numbers in a memo; packs refused before analysis have no memo to check
+    # (they already count against SC-9 and are listed under `rejected_cases`).
+    analysed = [c for c in cases if c.rejected_reason is None]
+    memo_ok = sum(1 for c in analysed if c.memo_numbers_valid)
+    sc8 = _ratio_dec(memo_ok, len(analysed))
 
     gate_ok = sum(1 for c in cases if c.reached_human_gate)
     sc9 = _ratio_dec(gate_ok, len(cases))
@@ -585,6 +621,8 @@ def aggregate_evaluation(
         if c.error_score > 0
     ]
 
+    _attach_intervals(sc_rows, cases)
+
     return {
         "case_count": len(cases),
         "timing": {
@@ -601,11 +639,203 @@ def aggregate_evaluation(
             "label_verification_false_alarm": _str_or_none(lbl_false_alarm),
             "audit_chain_intact": audit_chain_intact,
             "audit_tamper_detected": tamper_detected,
+            "rejected_cases": len(cases) - len(analysed),
+            "rejected_reasons": dict(
+                Counter(c.rejected_reason for c in cases if c.rejected_reason is not None)
+            ),
         },
         "per_persona": per_persona,
         "per_label": per_label,
         "confusion_matrix": {k: dict(v) for k, v in sorted(confusion.items())},
         "worst_errors": worst_errors,
+        "per_layout": _per_layout(cases),
+        "per_source": _per_source(cases),
+        "per_finding_code": _per_finding_code(cases),
+        "cost": _cost_summary(cases),
+    }
+
+
+def _interval_specs(cases: list[CaseEvalResult]) -> dict[str, tuple[Interval | None, str]]:
+    """95% interval and a sample-size label for each ratio-type success criterion."""
+
+    def boot(pairs: list[tuple[int, int]], unit: str) -> tuple[Interval | None, str]:
+        total = sum(d for _, d in pairs)
+        contributing = sum(1 for _, d in pairs if d > 0)
+        return bootstrap_ratio_interval(pairs), f"{total} {unit} / {contributing} cases"
+
+    n = len(cases)
+    analysed = [c for c in cases if c.rejected_reason is None]
+    return {
+        "SC-2": boot([(c.pages_correct, c.pages_total) for c in cases], "pages"),
+        "SC-3": boot([(c.held_out_rows_ok, c.held_out_rows_total) for c in cases], "rows"),
+        "SC-4": boot([(c.txn_matches, c.txn_total) for c in cases], "transactions"),
+        "SC-5": boot([(c.planted_detected, c.planted_total) for c in cases], "anomalies"),
+        "SC-6": boot([(c.findings_matched, c.findings_total) for c in cases], "findings"),
+        "SC-7": boot([(c.citations_valid, c.citations_total) for c in cases], "findings"),
+        "SC-8": (
+            wilson_interval(sum(1 for c in analysed if c.memo_numbers_valid), len(analysed)),
+            f"{len(analysed)} analysed cases",
+        ),
+        "SC-9": (wilson_interval(sum(1 for c in cases if c.reached_human_gate), n), f"{n} cases"),
+        "SC-11": boot([(c.image_rows_ok, c.image_rows_total) for c in cases], "rows"),
+    }
+
+
+def _attach_intervals(sc_rows: list[dict[str, Any]], cases: list[CaseEvalResult]) -> None:
+    """
+    Add `ci_low`, `ci_high`, `sample` and `meets_target_at_95` to each SC row. A ">=" target
+    is only counted as met with confidence when the interval's lower bound clears it.
+    """
+    specs = _interval_specs(cases) if cases else {}
+    for row in sc_rows:
+        interval, sample = specs.get(row["id"], (None, None))
+        row["ci_low"] = str(interval[0]) if interval else None
+        row["ci_high"] = str(interval[1]) if interval else None
+        row["sample"] = sample
+        target = str(row.get("target", ""))
+        threshold = Decimal(target[2:].strip()) if target.startswith(">=") else None
+        if interval and threshold is not None and threshold < _ONE:
+            row["meets_target_at_95"] = interval[0] >= threshold
+        else:
+            # 100% targets (SC-7/8/9) are invariants: one failure is a bug, judged on the
+            # observed value. A lower bound can never reach exactly 1.0, so it is not used.
+            row["meets_target_at_95"] = None
+
+
+def _ratio_str(num: int, den: int) -> str | None:
+    return _str_or_none(_ratio_dec(num, den))
+
+
+def _per_layout(cases: list[CaseEvalResult]) -> dict[str, dict[str, Any]]:
+    buckets: dict[str, list[CaseEvalResult]] = defaultdict(list)
+    for c in cases:
+        buckets[c.layout].append(c)
+    return {
+        layout: {
+            "cases": len(b),
+            "held_out": any(c.held_out_layout for c in b),
+            "page_accuracy": _ratio_str(
+                sum(c.pages_correct + c.image_pages_correct for c in b),
+                sum(c.pages_total + c.image_pages_total for c in b),
+            ),
+            "balance_pass_rate": _ratio_str(
+                sum(c.bank_rows_ok for c in b), sum(c.bank_rows_total for c in b)
+            ),
+            "txn_accuracy": _ratio_str(sum(c.txn_matches for c in b), sum(c.txn_total for c in b)),
+        }
+        for layout, b in sorted(buckets.items())
+    }
+
+
+def _per_source(cases: list[CaseEvalResult]) -> dict[str, dict[str, Any]]:
+    text_rows_ok = sum(c.bank_rows_ok - c.image_rows_ok for c in cases)
+    text_rows = sum(c.bank_rows_total - c.image_rows_total for c in cases)
+    return {
+        "pdf_text": {
+            "pages": sum(c.pages_total for c in cases),
+            "page_accuracy": _ratio_str(
+                sum(c.pages_correct for c in cases), sum(c.pages_total for c in cases)
+            ),
+            "bank_rows": text_rows,
+            "balance_pass_rate": _ratio_str(text_rows_ok, text_rows),
+        },
+        "image": {
+            "pages": sum(c.image_pages_total for c in cases),
+            "page_accuracy": _ratio_str(
+                sum(c.image_pages_correct for c in cases),
+                sum(c.image_pages_total for c in cases),
+            ),
+            "bank_rows": sum(c.image_rows_total for c in cases),
+            "balance_pass_rate": _ratio_str(
+                sum(c.image_rows_ok for c in cases), sum(c.image_rows_total for c in cases)
+            ),
+        },
+    }
+
+
+def _per_finding_code(cases: list[CaseEvalResult]) -> dict[str, dict[str, Any]]:
+    """
+    Per finding code: correct raises (`tp`), raises nobody expected (`fp`), planted anomalies
+    it should have caught and did not (`fn`). Feeds the EV-05 error analysis.
+    """
+    tp: Counter[str] = Counter()
+    fp: Counter[str] = Counter()
+    planted: Counter[str] = Counter()
+    missed: Counter[str] = Counter()
+    for c in cases:
+        tp.update(c.matched_codes)
+        fp.update(c.false_positives)
+        planted.update(c.planted_codes)
+        missed.update(c.missed_planted)
+    out: dict[str, dict[str, Any]] = {}
+    for code in sorted(set(tp) | set(fp) | set(planted)):
+        out[code] = {
+            "tp": tp[code],
+            "fp": fp[code],
+            "fn": missed[code],
+            "precision": _ratio_str(tp[code], tp[code] + fp[code]),
+            "recall": _ratio_str(planted[code] - missed[code], planted[code]),
+        }
+    return out
+
+
+def _inr_str(value: Decimal | None) -> str | None:
+    return None if value is None else str(value.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def _cost_summary(cases: list[CaseEvalResult]) -> dict[str, Any]:
+    """Tokens, calls, latency per purpose and ₹ per application (EV-02)."""
+    priced = [c for c in cases if c.cost_inr is not None]
+    costs = [c.cost_inr for c in priced if c.cost_inr is not None]
+    priced_pages = sum(c.pages_total + c.image_pages_total for c in priced)
+    total_cost = sum(costs, _ZERO)
+    by_purpose: dict[str, dict[str, int]] = defaultdict(
+        lambda: {
+            "calls": 0,
+            "failed_calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "latency_ms": 0,
+        }
+    )
+    for c in cases:
+        for purpose, stats in c.llm_by_purpose.items():
+            for key, val in stats.items():
+                by_purpose[purpose][key] += int(val)
+    purpose_rows = {
+        purpose: {
+            **stats,
+            "latency_ms_mean": (
+                str((Decimal(stats["latency_ms"]) / Decimal(stats["calls"])).quantize(_ONE))
+                if stats["calls"]
+                else None
+            ),
+        }
+        for purpose, stats in sorted(by_purpose.items())
+    }
+    n = len(cases)
+    tokens = sum(c.input_tokens + c.output_tokens for c in cases)
+    return {
+        "llm_calls_total": sum(c.llm_calls for c in cases),
+        "llm_failed_calls_total": sum(c.llm_failed_calls for c in cases),
+        "input_tokens_total": sum(c.input_tokens for c in cases),
+        "output_tokens_total": sum(c.output_tokens for c in cases),
+        "tokens_per_case_mean": (str((Decimal(tokens) / Decimal(n)).quantize(_ONE)) if n else None),
+        "cases_priced": len(priced),
+        "cases_unpriced": n - len(priced),
+        "unpriced_models": sorted({m for c in cases for m in c.unpriced_models}),
+        "inr_total_priced": str(total_cost.quantize(Decimal("0.01"))) if priced else None,
+        "inr_per_case_mean": (
+            str((total_cost / Decimal(len(priced))).quantize(Decimal("0.01"))) if priced else None
+        ),
+        "inr_per_case_p50": _inr_str(_percentile_dec(costs, Decimal("50"))),
+        "inr_per_case_p95": _inr_str(_percentile_dec(costs, Decimal("95"))),
+        "inr_per_page_mean": (
+            str((total_cost / Decimal(priced_pages)).quantize(Decimal("0.0001")))
+            if priced and priced_pages
+            else None
+        ),
+        "by_purpose": purpose_rows,
     }
 
 

@@ -51,10 +51,11 @@ class LlmVerdict:
 
 def _invoke(llm: Any, pages: list[tuple[int, str]]) -> LlmPageBatch:
     from app.services.llm import llm_retry
+    from app.services.llm_usage import llm_call_config
 
     structured = llm.with_structured_output(LlmPageBatch)
     messages = [("system", SYSTEM_PROMPT), ("human", build_user_message(pages))]
-    result = llm_retry(structured.invoke)(messages)
+    result = llm_retry(structured.invoke)(messages, config=llm_call_config("splitter"))
     if isinstance(result, dict):  # some providers return a dict
         result = LlmPageBatch.model_validate(result)
     return result

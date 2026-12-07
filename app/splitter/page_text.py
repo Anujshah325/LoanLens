@@ -14,6 +14,7 @@ the vision calls themselves run concurrently (`VISION_MAX_CONCURRENCY`), with at
 `2 x concurrency` rendered pages waiting at a time, and results keep submission page order.
 """
 
+import contextvars
 import logging
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -105,7 +106,9 @@ class _VisionScheduler:
             )
             return _from_vision_outcome(f, page_in_file, _UNREADABLE)
         self._throttle()
+        # Copy the caller's context into the worker thread (logging ids, LLM usage recorder).
         future = self._pool.submit(
+            contextvars.copy_context().run,
             transcribe_image_page,
             png_bytes,
             vision_llm=self._llm,

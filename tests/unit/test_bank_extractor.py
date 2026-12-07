@@ -308,7 +308,7 @@ class FakeMapper:
     def with_structured_output(self, schema):
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         from app.extractors.bank_statement import ColumnMapping
 
         self.messages.append(messages[1][1])

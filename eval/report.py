@@ -30,14 +30,31 @@ def render_eval_markdown(summary: dict[str, Any], metadata: dict[str, Any]) -> s
         f"- **Git commit:** `{metadata.get('git_commit')}`",
         f"- **Tag:** {metadata.get('tag') or '—'}",
         "",
+        "## Dataset",
+        f"- **Split:** `{metadata.get('dataset_split') or 'none (legacy)'}`",
+        f"- **Dataset SHA-256:** `{metadata.get('dataset_sha256') or '—'}`",
+        f"- **Integrity:** {metadata.get('dataset_integrity') or '—'}",
+        f"- **Case limit:** {metadata.get('case_limit') or 'all'}",
+        "",
         "## Success Criteria (SC-1..SC-11)",
-        "| SC | Measure | Actual | Target | Status |",
-        "|---|---|---|---|---|",
+        (
+            "95% CI: case-level bootstrap (2,000 resamples) for pooled ratios; Wilson interval "
+            "for per-case rates and as a conservative fallback when every resample agrees. "
+            "*At 95%* = the interval's lower bound clears the target; 100% targets are "
+            "invariants judged on the observed value (N/A in that column)."
+        ),
+        "",
+        "| SC | Measure | Actual | 95% CI | Sample | Target | Point | At 95% |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for row in summary["sc_results"]:
         actual = row["actual"] if row["actual"] is not None else "N/A"
-        status = "PASS" if row["passed"] is True else ("FAIL" if row["passed"] is False else "N/A")
-        lines.append(f"| {row['id']} | {row['measure']} | {actual} | {row['target']} | {status} |")
+        status = _status(row["passed"])
+        ci = f"{row['ci_low']}–{row['ci_high']}" if row.get("ci_low") is not None else "—"
+        lines.append(
+            f"| {row['id']} | {row['measure']} | {actual} | {ci} | {row.get('sample') or '—'} | "
+            f"{row['target']} | {status} | {_status(row.get('meets_target_at_95'))} |"
+        )
 
     extras = summary["extras"]
     timing = summary["timing"]
@@ -63,6 +80,10 @@ def render_eval_markdown(summary: dict[str, Any], metadata: dict[str, Any]) -> s
                 f"{extras['label_verification_recall'] or 'N/A'} / "
                 f"{extras['label_verification_false_alarm'] or 'N/A'}"
             ),
+            (
+                f"- **Packs refused before analysis:** {extras.get('rejected_cases', 0)} "
+                f"{extras.get('rejected_reasons') or ''}"
+            ),
             "",
             "## Per-Persona Breakdown",
             "| Persona | Cases | Planted Recall | Finding Precision | Human Gate |",
@@ -76,6 +97,9 @@ def render_eval_markdown(summary: dict[str, Any], metadata: dict[str, Any]) -> s
             f"{stats['finding_precision'] or 'N/A'} | "
             f"{stats['human_gate_rate'] or 'N/A'} |"
         )
+
+    lines.extend(_cost_lines(summary.get("cost") or {}, metadata))
+    lines.extend(_breakdown_lines(summary))
 
     lines.extend(
         [
@@ -134,6 +158,115 @@ def render_eval_markdown(summary: dict[str, Any], metadata: dict[str, Any]) -> s
             )
 
     return "\n".join(lines).strip() + "\n"
+
+
+def _status(value: bool | None) -> str:
+    return "PASS" if value is True else ("FAIL" if value is False else "N/A")
+
+
+def _cost_lines(cost: dict[str, Any], metadata: dict[str, Any]) -> list[str]:
+    lines = ["", "## Cost & LLM Usage (EV-02)"]
+    if not cost:
+        return lines + ["- Not recorded."]
+    if not cost.get("llm_calls_total"):
+        lines.append("- **No LLM calls** in this run (stub mode or LLM disabled): ₹0.")
+    lines.extend(
+        [
+            (
+                f"- **LLM calls:** {cost.get('llm_calls_total')} "
+                f"(failed: {cost.get('llm_failed_calls_total')})"
+            ),
+            (
+                f"- **Tokens:** input {cost.get('input_tokens_total')}, "
+                f"output {cost.get('output_tokens_total')}, "
+                f"mean per application {cost.get('tokens_per_case_mean')}"
+            ),
+            (
+                f"- **₹ per application:** mean {cost.get('inr_per_case_mean') or 'N/A'}, "
+                f"p50 {cost.get('inr_per_case_p50') or 'N/A'}, "
+                f"p95 {cost.get('inr_per_case_p95') or 'N/A'}; "
+                f"₹ per page {cost.get('inr_per_page_mean') or 'N/A'}"
+            ),
+            (
+                f"- **Pricing:** as of {metadata.get('pricing_as_of') or '—'}, "
+                f"USD→INR {metadata.get('usd_inr') or '—'}; "
+                f"priced cases {cost.get('cases_priced')}/"
+                f"{cost.get('cases_priced', 0) + cost.get('cases_unpriced', 0)}"
+            ),
+        ]
+    )
+    if cost.get("unpriced_models"):
+        lines.append(
+            "- **Unpriced models** (add them to `eval/pricing.yaml`): "
+            + ", ".join(f"`{m}`" for m in cost["unpriced_models"])
+        )
+    purposes = cost.get("by_purpose") or {}
+    if purposes:
+        lines.extend(
+            [
+                "",
+                "| Purpose | Calls | Failed | Input tokens | Output tokens | Mean latency (ms) |",
+                "|---|---|---|---|---|---|",
+            ]
+        )
+        for purpose, st in purposes.items():
+            lines.append(
+                f"| {purpose} | {st['calls']} | {st['failed_calls']} | {st['input_tokens']} | "
+                f"{st['output_tokens']} | {st.get('latency_ms_mean') or '—'} |"
+            )
+    return lines
+
+
+def _breakdown_lines(summary: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    per_source = summary.get("per_source") or {}
+    if per_source:
+        lines.extend(
+            [
+                "",
+                "## By Page Source (text PDF vs scanned image)",
+                "| Source | Pages | Page accuracy | Bank rows | Balance pass rate |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for src, st in per_source.items():
+            lines.append(
+                f"| {src} | {st['pages']} | {st['page_accuracy'] or 'N/A'} | "
+                f"{st['bank_rows']} | {st['balance_pass_rate'] or 'N/A'} |"
+            )
+    per_layout = summary.get("per_layout") or {}
+    if per_layout:
+        lines.extend(
+            [
+                "",
+                "## By Bank Layout",
+                "| Layout | Held out | Cases | Page accuracy | Balance pass rate | Txn accuracy |",
+                "|---|---|---|---|---|---|",
+            ]
+        )
+        for layout, st in per_layout.items():
+            lines.append(
+                f"| {layout} | {'yes' if st['held_out'] else 'no'} | {st['cases']} | "
+                f"{st['page_accuracy'] or 'N/A'} | {st['balance_pass_rate'] or 'N/A'} | "
+                f"{st['txn_accuracy'] or 'N/A'} |"
+            )
+    per_code = summary.get("per_finding_code") or {}
+    if per_code:
+        lines.extend(
+            [
+                "",
+                "## By Finding Code (error analysis input)",
+                "| Code | Correct (TP) | Unexpected (FP) | Missed (FN) | Precision | Recall |",
+                "|---|---|---|---|---|---|",
+            ]
+        )
+        ordered = sorted(per_code.items(), key=lambda kv: (-kv[1]["fp"] - kv[1]["fn"], kv[0]))
+        for code, st in ordered:
+            lines.append(
+                f"| {code} | {st['tp']} | {st['fp']} | {st['fn']} | "
+                f"{st['precision'] or 'N/A'} | {st['recall'] or 'N/A'} |"
+            )
+    return lines
 
 
 def write_eval_reports(

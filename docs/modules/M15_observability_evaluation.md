@@ -2,7 +2,7 @@
 
 | Status | Phase | Code |
 |---|---|---|
-| DONE for Phase-1 v1 (P1-13) + SC-11 vision eval (P1-15) | 1 (P1-13, P1-15), extended in 2–3 | `app/core/logging.py`, `app/core/middleware.py`, `app/services/llm.py` (tracing tags), `eval/{run.py, metrics.py, report.py}`, `eval/reports/`, `tests/unit/test_eval_harness.py` |
+| DONE for Phase-1 v1 (P1-13) + SC-11 vision eval (P1-15) + EV-01…EV-03 credibility (D-067…D-070) | 1 (P1-13, P1-15, EV-01…03), extended in 2–3 | `app/core/logging.py`, `app/core/middleware.py`, `app/services/llm.py`, `app/services/llm_usage.py`, `eval/{run.py, metrics.py, report.py, stats.py, cost.py, dataset_integrity.py, pricing.yaml}`, `eval/reports/`, `tests/unit/test_eval_harness.py`, `tests/unit/test_eval_credibility.py` |
 
 ## 1. Purpose
 (a) Let developers and operators see what the system did (logs, traces, timings). (b) **Prove the AI works** by measuring accuracy against synthetic ground truth (M16) for every prompt/policy version — the evidence behind the success criteria SC-1…SC-10 in [VISION.md](../VISION.md).
@@ -23,8 +23,13 @@ Submissions/day, ingestion duration p50/p95, analysis duration, LLM error rate, 
 ## 3. Evaluation harness (`eval/`)
 ### 3.1 Command
 ```bash
-uv run python -m eval.run --dataset synth/output/<dataset_name> [--llm real|stub] [--limit N] [--tag "<note>"]
+uv run python -m eval.run --dataset synth/output/<dataset_name> [--llm real|stub] [--limit N] [--tag "<note>"]     [--pricing eval/pricing.yaml] [--allow-modified-dataset] [--eval-db-url ... --schema loanlens_eval]
 ```
+- Before running, the dataset fingerprint in `dataset.json` is recomputed (EV-01, D-067); a mismatch
+  stops the run, and a `test` split without checksums is refused.
+- Each case runs inside `record_llm_usage()`; tokens, calls, LLM latency per purpose and ₹ (from
+  `eval/pricing.yaml`) are reported (EV-02, D-068).
+- A pack refused before analysis is scored, not fatal (D-070).
 - For each case in the dataset: create an application with the persona's declared figures (via services, not HTTP), ingest the PDF, run the workflow to the human gate (Celery eager), then compare outputs with `ground_truth.json`.
 - Uses a separate database/schema (`EVAL_DATABASE_URL`) — never the dev DB.
 
@@ -47,6 +52,11 @@ Also: extraction field accuracy for GST/ITR/financials (Phase 2–3), metric acc
 
 ### 3.3 Matching anomalies to findings
 Ground truth lists planted anomalies with an expected finding code (e.g. `HIDDEN_EMI` → `FND_REC_UNDISCLOSED_EMI`). A planted anomaly counts as detected if a finding with that code exists. Ground truth may list `expected_incidental` codes (e.g. owner capital persona also triggers `FND_BANK_OWNER_CAPITAL_AS_INFLOW`), which count as correct for precision.
+
+### 3.3a Intervals and breakdowns (EV-03, D-069)
+Every ratio SC row carries a 95% interval (case-level bootstrap, Wilson fallback), the sample size
+(units / cases), and an "At 95%" verdict against `>=` targets below 100%. Reports add per-source
+(text PDF vs scanned), per-layout and per-finding-code (TP/FP/FN, precision, recall) tables.
 
 ### 3.4 Outputs
 - Markdown report `eval/reports/<UTC timestamp>_<dataset>.md`: configuration (git commit if available, prompt versions, policy versions, provider/model), SC table with pass/fail vs targets, per-persona breakdown, confusion matrix, worst 20 errors with case ids.

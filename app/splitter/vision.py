@@ -144,6 +144,7 @@ def render_pdf_page_to_png_bytes(pdf_page: Any, dpi: int | None = None) -> bytes
 
 def _invoke_vision(llm: Any, png_bytes: bytes) -> VisionTranscription:
     from app.services.llm import llm_retry
+    from app.services.llm_usage import llm_call_config
 
     b64 = base64.b64encode(png_bytes).decode("ascii")
     structured = llm.with_structured_output(VisionTranscription)
@@ -156,7 +157,7 @@ def _invoke_vision(llm: Any, png_bytes: bytes) -> VisionTranscription:
             ]
         ),
     ]
-    result = llm_retry(structured.invoke)(messages)
+    result = llm_retry(structured.invoke)(messages, config=llm_call_config("vision"))
     if isinstance(result, dict):
         result = VisionTranscription.model_validate(result)
     return result
