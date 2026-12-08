@@ -290,3 +290,25 @@ uv run python -m eval.run --dataset synth/output/test_v1 --llm real --tag "<mode
 - Gate: `python -m eval.gate <report.json>`; rules in `eval/thresholds.yaml`; baseline `eval/baseline_ci.json` (rewrite deliberately with `--write-baseline` after an intended change).
 - **Unverified until the first GitHub run:** the generated `ci_v1` fingerprint on Linux must equal `9fffa262…`; if image rendering differs across platforms the gate fails on purpose and the baseline must be regenerated on CI.
 - Deferred: weekly real-LLM run (needs secret), PROMPT_VERSION-change check, CD.
+
+## 11. EV-04 results (2026-12-08)
+First 60 cases of `test_v1` (held-out layouts L5–L6, fingerprint `594ab355…`, integrity verified), same code, two variants. 95% intervals are case-level bootstrap (D-069).
+
+| Metric | Target | Rules only | Bedrock (Nemotron Super 120B text + Kimi K2.5 vision) |
+|---|---|---|---|
+| SC-2 Page classification (text pages) | ≥ 97% | 94.8% [93.1, 96.3] | **100%** [92.0, 100] (461 pages) |
+| Scanned pages classified | — | 0% (167 pages unread) | **100%** |
+| SC-3 Balance pass rate (all rows) | ≥ 98% | 100% (6,025 rows, text only) | **99.6%** [99.0, 99.9] (8,184 rows) ✔ at 95% |
+| SC-4 Transaction classification | ≥ 95% | 2.2% | **99.5%** [99.1, 99.9] ✔ at 95% |
+| SC-5 Planted anomaly recall | ≥ 90% | 65.4% [50.9, 81.0] | **90.4%** [83.0, 97.8] |
+| SC-6 Finding precision (all) | ≥ 80% | 16.5% | 44.7% [36.9, 52.6] |
+| — excluding Phase-2 missing-doc findings | — | 23.1% | **93.9%** |
+| SC-11 Vision transcription balance pass | ≥ 95% | N/A | **98.3%** [96.6, 99.5] ✔ at 95% (2,159 rows) |
+| EMI detection match | — | 72.2% | **100%** |
+| Verified revenue within 0.5% | — | 0% | **90.7%** |
+| SC-7/8/9 citations, memo numbers, human gate | 100% | 100% | 100% |
+| SC-1 p95 time to review | < 600 s | 1.3 s | 151 s |
+| ₹ per application (mean / p50 / p95) | — | 0 | **1.84 / 0.57 / 6.91** (₹110 for 60 cases) |
+| LLM calls (failed) | — | 0 | 402 (0) |
+
+Reading it: the AI variant meets SC-3, SC-4 and SC-11 with 95% confidence and reaches the SC-5 target on the point estimate. Finding precision is held down almost entirely by `FND_DOC_MISSING_REQUIRED` (108 of 114 false positives): Phase-1 packs carry no GST/ITR documents, so the policy reports them missing. That is the EV-05 starting point (and Phase 2). Prices: Bedrock catalog 2026-12-08, USD→INR 85 (assumption). Reports: `eval/reports/20261208T104605Z_test_v1.*` (rules) and `20261208T113751Z_test_v1.*` (Bedrock).

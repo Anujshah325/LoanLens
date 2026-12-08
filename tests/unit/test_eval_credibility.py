@@ -155,6 +155,39 @@ def test_cost_is_exact_decimal_and_unpriced_models_are_never_silently_zero():
     assert summarize_case_usage([], pricing)["cost_inr"] == Decimal("0.00")
 
 
+def test_failed_calls_that_were_billed_are_priced():
+    """A response cut off at max_tokens raises after the provider charged for it; ignoring it
+    under-reports cost (seen in the first Bedrock run, 2026-12-08)."""
+    pricing = Pricing("2026-12-08", Decimal("85.00"), {"m": ModelPrice(Decimal("1"), Decimal("1"))})
+    # 500k in + 500k out at $1/M each = $1.00 = ₹85.00, from a FAILED call that has usage
+    billed_failure = summarize_case_usage([_rec("m", 500_000, 500_000, False)], pricing)
+    assert billed_failure["cost_inr"] == Decimal("85.00")
+    assert billed_failure["llm_failed_calls"] == 1
+    # A failure without usage (e.g. connection error) is counted but costs nothing known.
+    unknown = summarize_case_usage([_rec("m", None, None, False)], pricing)
+    assert unknown["cost_inr"] == Decimal("0.00") and unknown["unpriced_models"] == ()
+
+
+def test_usage_handler_reads_usage_from_a_billed_error():
+    class _Usage:
+        prompt_tokens, completion_tokens = 541, 4096
+
+    class _Completion:
+        usage = _Usage()
+
+    class LengthLimitError(Exception):
+        completion = _Completion()
+
+    handler = UsageCallbackHandler("bedrock", "nvidia.nemotron-super-3-120b")
+    run_id = uuid.uuid4()
+    with record_llm_usage() as recorder:
+        handler.on_chat_model_start({}, [[]], run_id=run_id, metadata={"llm_purpose": "splitter"})
+        handler.on_llm_error(LengthLimitError("cut off"), run_id=run_id)
+    (rec,) = recorder.records
+    assert (rec.ok, rec.input_tokens, rec.output_tokens) == (False, 541, 4096)
+    assert rec.purpose == "splitter"
+
+
 def test_repo_pricing_file_loads():
     pricing = load_pricing()
     assert pricing.usd_inr > 0

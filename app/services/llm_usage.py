@@ -109,6 +109,20 @@ def _usage_from_result(response: LLMResult) -> tuple[int | None, int | None]:
     return None, None
 
 
+def _usage_from_error(error: BaseException) -> tuple[int | None, int | None]:
+    """Some failures are billed: the OpenAI client raises e.g. LengthFinishReasonError after the
+    provider generated (and charged) a full response; it carries that response's usage."""
+    usage = getattr(getattr(error, "completion", None), "usage", None)
+    if usage is None:
+        return None, None
+    in_tok = getattr(usage, "prompt_tokens", None)
+    out_tok = getattr(usage, "completion_tokens", None)
+    return (
+        int(in_tok) if in_tok is not None else None,
+        int(out_tok) if out_tok is not None else None,
+    )
+
+
 class UsageCallbackHandler(BaseCallbackHandler):
     """Times each model call and reads token usage from the provider response."""
 
@@ -186,4 +200,5 @@ class UsageCallbackHandler(BaseCallbackHandler):
         self._finish(run_id, ok=True, input_tokens=in_tok, output_tokens=out_tok)
 
     def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
-        self._finish(run_id, ok=False)
+        in_tok, out_tok = _usage_from_error(error)
+        self._finish(run_id, ok=False, input_tokens=in_tok, output_tokens=out_tok)

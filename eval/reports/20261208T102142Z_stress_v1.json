@@ -1,0 +1,475 @@
+{
+  "metadata": {
+    "case_limit": 2,
+    "dataset_changed_files": [],
+    "dataset_integrity": "verified",
+    "dataset_name": "stress_v1",
+    "dataset_path": "synth\\output\\stress_v1",
+    "dataset_sha256": "f628c5137d5d648b77f4efb6eb5deaca1cd7631bce5b88c6ea138bf362b28448",
+    "dataset_split": "stress",
+    "db_backed": false,
+    "generated_at": "2026-12-08T10:19:31.802702+00:00",
+    "git_commit": "e7576e4",
+    "llm_mode": "real",
+    "llm_model": "nvidia.nemotron-super-3-120b",
+    "llm_provider": "bedrock",
+    "policy_hash": "c63675855223ffd83040c8fdac623da210f38d9046f4eab541821139f15d125b",
+    "policy_profile_key": "working_capital_small",
+    "policy_version": "1.0.0",
+    "priced_models": [
+      "gpt-4o",
+      "gpt-4o-mini",
+      "nvidia.nemotron-super-3-120b"
+    ],
+    "pricing_as_of": "2026-12-07",
+    "prompt_versions": {
+      "classifier": "v1.0.0",
+      "column_mapper": "v1.0.0",
+      "splitter": "v1.0.0",
+      "vision": "v1.0.0"
+    },
+    "tag": "bedrock_vision_probe",
+    "upload_mode": "combined",
+    "usd_inr": "85.00"
+  },
+  "summary": {
+    "case_count": 2,
+    "confusion_matrix": {
+      "EMI_REPAYMENT": {
+        "EMI_REPAYMENT": 8,
+        "UNCLASSIFIED": 40
+      },
+      "OPERATING_REVENUE": {
+        "OPERATING_REVENUE": 41,
+        "UNCLASSIFIED": 282
+      },
+      "RELATED_PARTY_CREDIT": {
+        "OPERATING_REVENUE": 1,
+        "UNCLASSIFIED": 7
+      },
+      "RELATED_PARTY_DEBIT": {
+        "UNCLASSIFIED": 8
+      },
+      "RENT_UTILITIES": {
+        "RENT_UTILITIES": 7,
+        "UNCLASSIFIED": 41
+      },
+      "SALARY_PAYROLL": {
+        "SALARY_PAYROLL": 8,
+        "UNCLASSIFIED": 40
+      },
+      "SUPPLIER_PAYMENT": {
+        "SUPPLIER_PAYMENT": 23,
+        "UNCLASSIFIED": 121
+      }
+    },
+    "cost": {
+      "by_purpose": {
+        "classifier": {
+          "calls": 2,
+          "failed_calls": 0,
+          "input_tokens": 12662,
+          "latency_ms": 15653,
+          "latency_ms_mean": "7826",
+          "output_tokens": 2911
+        },
+        "vision": {
+          "calls": 42,
+          "failed_calls": 0,
+          "input_tokens": 158316,
+          "latency_ms": 429239,
+          "latency_ms_mean": "10220",
+          "output_tokens": 46814
+        }
+      },
+      "cases_priced": 0,
+      "cases_unpriced": 2,
+      "input_tokens_total": 170978,
+      "inr_per_case_mean": null,
+      "inr_per_case_p50": null,
+      "inr_per_case_p95": null,
+      "inr_per_page_mean": null,
+      "inr_total_priced": null,
+      "llm_calls_total": 44,
+      "llm_failed_calls_total": 0,
+      "output_tokens_total": 49725,
+      "tokens_per_case_mean": "110352",
+      "unpriced_models": [
+        "nvidia.nemotron-nano-12b-v2"
+      ]
+    },
+    "extras": {
+      "audit_chain_intact": null,
+      "audit_tamper_detected": null,
+      "emi_detection_match_rate": "0.0000",
+      "finding_precision_excluding_phase2_missing_docs": "0.0938",
+      "label_verification_false_alarm": null,
+      "label_verification_recall": null,
+      "rejected_cases": 0,
+      "rejected_reasons": {},
+      "verified_revenue_within_0_5_pct": "0.0000"
+    },
+    "per_finding_code": {
+      "FND_BANK_CUSTOMER_CONCENTRATION": {
+        "fn": 0,
+        "fp": 1,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_BANK_INSUFFICIENT_HISTORY": {
+        "fn": 0,
+        "fp": 2,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_BANK_PERIOD_GAP": {
+        "fn": 0,
+        "fp": 2,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_BANK_REVENUE_VOLATILITY": {
+        "fn": 0,
+        "fp": 1,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_BANK_ROUND_TRIPPING": {
+        "fn": 1,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "0.5000",
+        "tp": 1
+      },
+      "FND_DOC_BALANCE_CHECK_FAILURES": {
+        "fn": 0,
+        "fp": 1,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_EXTRACTION_FAILED": {
+        "fn": 0,
+        "fp": 20,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_EXTRACTION_PARTIAL": {
+        "fn": 0,
+        "fp": 1,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_MISSING_REQUIRED": {
+        "fn": 0,
+        "fp": 4,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_VISION_TRANSCRIBED": {
+        "fn": 0,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": null,
+        "tp": 2
+      },
+      "FND_POL_INCOME_NOT_COMPUTABLE": {
+        "fn": 0,
+        "fp": 1,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_REC_DECLARED_REVENUE_MISMATCH": {
+        "fn": 2,
+        "fp": 0,
+        "precision": null,
+        "recall": "0.0000",
+        "tp": 0
+      }
+    },
+    "per_label": {
+      "EMI_REPAYMENT": {
+        "precision": "1.0000",
+        "recall": "0.1667",
+        "support": 48
+      },
+      "OPERATING_REVENUE": {
+        "precision": "0.9762",
+        "recall": "0.1269",
+        "support": 323
+      },
+      "RELATED_PARTY_CREDIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 8
+      },
+      "RELATED_PARTY_DEBIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 8
+      },
+      "RENT_UTILITIES": {
+        "precision": "1.0000",
+        "recall": "0.1458",
+        "support": 48
+      },
+      "SALARY_PAYROLL": {
+        "precision": "1.0000",
+        "recall": "0.1667",
+        "support": 48
+      },
+      "SUPPLIER_PAYMENT": {
+        "precision": "1.0000",
+        "recall": "0.1597",
+        "support": 144
+      },
+      "UNCLASSIFIED": {
+        "precision": "0.0000",
+        "recall": null,
+        "support": 0
+      }
+    },
+    "per_layout": {
+      "L1": {
+        "balance_pass_rate": "0.7708",
+        "cases": 1,
+        "held_out": false,
+        "page_accuracy": "1.0000",
+        "txn_accuracy": "0.1333"
+      },
+      "L2": {
+        "balance_pass_rate": "0.6809",
+        "cases": 1,
+        "held_out": false,
+        "page_accuracy": "1.0000",
+        "txn_accuracy": "0.1442"
+      }
+    },
+    "per_persona": {
+      "ROUND_TRIPPING": {
+        "cases": 2,
+        "finding_precision": "0.0833",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.2500"
+      }
+    },
+    "per_source": {
+      "image": {
+        "balance_pass_rate": "0.7263",
+        "bank_rows": 95,
+        "page_accuracy": "1.0000",
+        "pages": 42
+      },
+      "pdf_text": {
+        "balance_pass_rate": null,
+        "bank_rows": 0,
+        "page_accuracy": null,
+        "pages": 0
+      }
+    },
+    "sc_results": [
+      {
+        "actual": "66.971",
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-1",
+        "measure": "Time to IN_REVIEW (p95s / target < 600s)",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": null,
+        "target": "< 600.0"
+      },
+      {
+        "actual": null,
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-2",
+        "measure": "Page classification accuracy",
+        "meets_target_at_95": null,
+        "passed": null,
+        "sample": "0 pages / 0 cases",
+        "target": ">= 0.9700"
+      },
+      {
+        "actual": null,
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-3",
+        "measure": "Balance pass rate (held-out layouts)",
+        "meets_target_at_95": null,
+        "passed": null,
+        "sample": "0 rows / 0 cases",
+        "target": ">= 0.9800"
+      },
+      {
+        "actual": "0.1388",
+        "ci_high": "0.1443",
+        "ci_low": "0.1333",
+        "id": "SC-4",
+        "measure": "Transaction classification accuracy",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "627 transactions / 2 cases",
+        "target": ">= 0.9500"
+      },
+      {
+        "actual": "0.2500",
+        "ci_high": "0.5000",
+        "ci_low": "0.0000",
+        "id": "SC-5",
+        "measure": "Planted anomaly recall",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "4 anomalies / 2 cases",
+        "target": ">= 0.9000"
+      },
+      {
+        "actual": "0.0833",
+        "ci_high": "0.1539",
+        "ci_low": "0.0434",
+        "id": "SC-6",
+        "measure": "Finding precision (all Phase-1 findings)",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "36 findings / 2 cases",
+        "target": ">= 0.8000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.3423",
+        "id": "SC-7",
+        "measure": "Citation validity",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "36 findings / 2 cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.3423",
+        "id": "SC-8",
+        "measure": "Code-computed memo numbers",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "2 analysed cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.3423",
+        "id": "SC-9",
+        "measure": "Human gate coverage",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "2 cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": null,
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-10",
+        "measure": "Audit chain integrity (+ tamper test)",
+        "meets_target_at_95": null,
+        "passed": null,
+        "sample": null,
+        "target": "1.0000"
+      },
+      {
+        "actual": "0.7263",
+        "ci_high": "0.7709",
+        "ci_low": "0.6808",
+        "id": "SC-11",
+        "measure": "Vision transcription balance pass rate",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "95 rows / 2 cases",
+        "target": ">= 0.9500"
+      }
+    ],
+    "timing": {
+      "mean_seconds": "64.142",
+      "p50_seconds": "66.971",
+      "p95_seconds": "66.971"
+    },
+    "worst_errors": [
+      {
+        "case_id": "case_0002",
+        "error_score": 309,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_BANK_PERIOD_GAP",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED"
+        ],
+        "invalid_citations": [],
+        "layout": "L2",
+        "missed_planted": [
+          "FND_BANK_ROUND_TRIPPING",
+          "FND_REC_DECLARED_REVENUE_MISMATCH"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 267
+      },
+      {
+        "case_id": "case_0001",
+        "error_score": 294,
+        "false_positives": [
+          "FND_BANK_REVENUE_VOLATILITY",
+          "FND_BANK_CUSTOMER_CONCENTRATION",
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_BANK_PERIOD_GAP",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_PARTIAL",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_EXTRACTION_FAILED",
+          "FND_DOC_BALANCE_CHECK_FAILURES"
+        ],
+        "invalid_citations": [],
+        "layout": "L1",
+        "missed_planted": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 273
+      }
+    ]
+  }
+}

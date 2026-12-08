@@ -1,0 +1,905 @@
+{
+  "metadata": {
+    "case_limit": 60,
+    "dataset_changed_files": [],
+    "dataset_integrity": "verified",
+    "dataset_name": "test_v1",
+    "dataset_path": "synth\\output\\test_v1",
+    "dataset_sha256": "594ab355928be48342319b5335e03ad195bc83758fb7c5f96c12e7b9a0f119bb",
+    "dataset_split": "test",
+    "db_backed": false,
+    "generated_at": "2026-12-08T10:45:25.655384+00:00",
+    "git_commit": "e7576e4",
+    "llm_mode": "stub",
+    "llm_model": null,
+    "llm_provider": "stub",
+    "policy_hash": "c63675855223ffd83040c8fdac623da210f38d9046f4eab541821139f15d125b",
+    "policy_profile_key": "working_capital_small",
+    "policy_version": "1.0.0",
+    "priced_models": [
+      "gpt-4o",
+      "gpt-4o-mini",
+      "moonshotai.kimi-k2.5",
+      "nvidia.nemotron-super-3-120b"
+    ],
+    "pricing_as_of": "2026-12-07",
+    "prompt_versions": {
+      "classifier": "v1.0.0",
+      "column_mapper": "v1.0.0",
+      "splitter": "v1.0.0",
+      "vision": "v1.0.0"
+    },
+    "tag": "ev04_rules_only",
+    "upload_mode": "combined",
+    "usd_inr": "85.00"
+  },
+  "summary": {
+    "case_count": 60,
+    "confusion_matrix": {
+      "BOUNCE_RETURN": {
+        "BOUNCE_RETURN": 32,
+        "UNCLASSIFIED": 8
+      },
+      "CASH_DEPOSIT": {
+        "CASH_DEPOSIT": 144,
+        "UNCLASSIFIED": 36
+      },
+      "EMI_REPAYMENT": {
+        "UNCLASSIFIED": 696
+      },
+      "OPERATING_REVENUE": {
+        "UNCLASSIFIED": 4216
+      },
+      "OWNER_CAPITAL": {
+        "UNCLASSIFIED": 12
+      },
+      "RELATED_PARTY_CREDIT": {
+        "UNCLASSIFIED": 20
+      },
+      "RELATED_PARTY_DEBIT": {
+        "UNCLASSIFIED": 20
+      },
+      "RENT_UTILITIES": {
+        "UNCLASSIFIED": 600
+      },
+      "SALARY_PAYROLL": {
+        "UNCLASSIFIED": 600
+      },
+      "SUPPLIER_PAYMENT": {
+        "UNCLASSIFIED": 1800
+      }
+    },
+    "cost": {
+      "by_purpose": {},
+      "cases_priced": 60,
+      "cases_unpriced": 0,
+      "input_tokens_total": 0,
+      "inr_per_case_mean": "0.00",
+      "inr_per_case_p50": "0.00",
+      "inr_per_case_p95": "0.00",
+      "inr_per_page_mean": "0.0000",
+      "inr_total_priced": "0.00",
+      "llm_calls_total": 0,
+      "llm_failed_calls_total": 0,
+      "output_tokens_total": 0,
+      "tokens_per_case_mean": "0",
+      "unpriced_models": []
+    },
+    "extras": {
+      "audit_chain_intact": null,
+      "audit_tamper_detected": null,
+      "emi_detection_match_rate": "0.7222",
+      "finding_precision_excluding_phase2_missing_docs": "0.2313",
+      "label_verification_false_alarm": null,
+      "label_verification_recall": null,
+      "rejected_cases": 0,
+      "rejected_reasons": {},
+      "verified_revenue_within_0_5_pct": "0.0000"
+    },
+    "per_finding_code": {
+      "FND_BANK_BOUNCES": {
+        "fn": 1,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "0.8000",
+        "tp": 4
+      },
+      "FND_BANK_HIGH_CASH_DEPOSITS": {
+        "fn": 1,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "0.8000",
+        "tp": 4
+      },
+      "FND_BANK_HIGH_NON_OPERATING_CREDITS": {
+        "fn": 3,
+        "fp": 0,
+        "precision": null,
+        "recall": "0.0000",
+        "tp": 0
+      },
+      "FND_BANK_INSUFFICIENT_HISTORY": {
+        "fn": 0,
+        "fp": 12,
+        "precision": "0.5000",
+        "recall": "1.0000",
+        "tp": 12
+      },
+      "FND_BANK_OWNER_CAPITAL_AS_INFLOW": {
+        "fn": 3,
+        "fp": 0,
+        "precision": null,
+        "recall": "0.0000",
+        "tp": 0
+      },
+      "FND_BANK_ROUND_TRIPPING": {
+        "fn": 2,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "0.6000",
+        "tp": 3
+      },
+      "FND_DOC_HIGH_UNCLASSIFIED": {
+        "fn": 0,
+        "fp": 39,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_IMAGE_ONLY_PAGES": {
+        "fn": 0,
+        "fp": 16,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_DOC_MISSING_REQUIRED": {
+        "fn": 0,
+        "fp": 123,
+        "precision": "0.1277",
+        "recall": "1.0000",
+        "tp": 18
+      },
+      "FND_DOC_UNKNOWN_PAGES": {
+        "fn": 0,
+        "fp": 40,
+        "precision": "0.0000",
+        "recall": null,
+        "tp": 0
+      },
+      "FND_ID_NAME_MISMATCH": {
+        "fn": 0,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "1.0000",
+        "tp": 3
+      },
+      "FND_POL_INCOME_NOT_COMPUTABLE": {
+        "fn": 0,
+        "fp": 54,
+        "precision": "0.1000",
+        "recall": null,
+        "tp": 6
+      },
+      "FND_REC_DECLARED_REVENUE_MISMATCH": {
+        "fn": 3,
+        "fp": 30,
+        "precision": "0.2308",
+        "recall": "0.6250",
+        "tp": 9
+      },
+      "FND_REC_UNDISCLOSED_EMI": {
+        "fn": 5,
+        "fp": 0,
+        "precision": "1.0000",
+        "recall": "0.3750",
+        "tp": 3
+      }
+    },
+    "per_label": {
+      "BOUNCE_RETURN": {
+        "precision": "1.0000",
+        "recall": "0.8000",
+        "support": 40
+      },
+      "CASH_DEPOSIT": {
+        "precision": "1.0000",
+        "recall": "0.8000",
+        "support": 180
+      },
+      "EMI_REPAYMENT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 696
+      },
+      "OPERATING_REVENUE": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 4216
+      },
+      "OWNER_CAPITAL": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 12
+      },
+      "RELATED_PARTY_CREDIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 20
+      },
+      "RELATED_PARTY_DEBIT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 20
+      },
+      "RENT_UTILITIES": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 600
+      },
+      "SALARY_PAYROLL": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 600
+      },
+      "SUPPLIER_PAYMENT": {
+        "precision": null,
+        "recall": "0.0000",
+        "support": 1800
+      },
+      "UNCLASSIFIED": {
+        "precision": "0.0000",
+        "recall": null,
+        "support": 0
+      }
+    },
+    "per_layout": {
+      "L5": {
+        "balance_pass_rate": "1.0000",
+        "cases": 30,
+        "held_out": true,
+        "page_accuracy": "0.6634",
+        "txn_accuracy": "0.0131"
+      },
+      "L6": {
+        "balance_pass_rate": "1.0000",
+        "cases": 30,
+        "held_out": true,
+        "page_accuracy": "0.7267",
+        "txn_accuracy": "0.0294"
+      }
+    },
+    "per_persona": {
+      "CASH_HEAVY": {
+        "cases": 5,
+        "finding_precision": "0.2424",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.8000"
+      },
+      "CLEAN": {
+        "cases": 19,
+        "finding_precision": "0.0000",
+        "human_gate_rate": "1.0000",
+        "planted_recall": null
+      },
+      "FREQUENT_BOUNCES": {
+        "cases": 5,
+        "finding_precision": "0.1176",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.8000"
+      },
+      "HIDDEN_EMI": {
+        "cases": 8,
+        "finding_precision": "0.0536",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.3750"
+      },
+      "MISSING_DOCUMENT": {
+        "cases": 6,
+        "finding_precision": "0.8108",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "1.0000"
+      },
+      "NAME_MISMATCH": {
+        "cases": 3,
+        "finding_precision": "0.1667",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "1.0000"
+      },
+      "OWNER_CAPITAL_INFLATION": {
+        "cases": 3,
+        "finding_precision": "0.1111",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.2222"
+      },
+      "ROUND_TRIPPING": {
+        "cases": 5,
+        "finding_precision": "0.1818",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "0.6000"
+      },
+      "THIN_HISTORY": {
+        "cases": 6,
+        "finding_precision": "0.1463",
+        "human_gate_rate": "1.0000",
+        "planted_recall": "1.0000"
+      }
+    },
+    "per_source": {
+      "image": {
+        "balance_pass_rate": null,
+        "bank_rows": 0,
+        "page_accuracy": "0.0000",
+        "pages": 167
+      },
+      "pdf_text": {
+        "balance_pass_rate": "1.0000",
+        "bank_rows": 6025,
+        "page_accuracy": "0.9479",
+        "pages": 461
+      }
+    },
+    "sc_results": [
+      {
+        "actual": "1.275",
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-1",
+        "measure": "Time to IN_REVIEW (p95s / target < 600s)",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": null,
+        "target": "< 600.0"
+      },
+      {
+        "actual": "0.9479",
+        "ci_high": "0.9630",
+        "ci_low": "0.9312",
+        "id": "SC-2",
+        "measure": "Page classification accuracy",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "461 pages / 44 cases",
+        "target": ">= 0.9700"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.9103",
+        "id": "SC-3",
+        "measure": "Balance pass rate (held-out layouts)",
+        "meets_target_at_95": false,
+        "passed": true,
+        "sample": "6025 rows / 39 cases",
+        "target": ">= 0.9800"
+      },
+      {
+        "actual": "0.0215",
+        "ci_high": "0.0392",
+        "ci_low": "0.0071",
+        "id": "SC-4",
+        "measure": "Transaction classification accuracy",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "8184 transactions / 54 cases",
+        "target": ">= 0.9500"
+      },
+      {
+        "actual": "0.6538",
+        "ci_high": "0.8096",
+        "ci_low": "0.5094",
+        "id": "SC-5",
+        "measure": "Planted anomaly recall",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "52 anomalies / 41 cases",
+        "target": ">= 0.9000"
+      },
+      {
+        "actual": "0.1649",
+        "ci_high": "0.2277",
+        "ci_low": "0.1093",
+        "id": "SC-6",
+        "measure": "Finding precision (all Phase-1 findings)",
+        "meets_target_at_95": false,
+        "passed": false,
+        "sample": "376 findings / 60 cases",
+        "target": ">= 0.8000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.9398",
+        "id": "SC-7",
+        "measure": "Citation validity",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "376 findings / 60 cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.9398",
+        "id": "SC-8",
+        "measure": "Code-computed memo numbers",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "60 analysed cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": "1.0000",
+        "ci_high": "1.0000",
+        "ci_low": "0.9398",
+        "id": "SC-9",
+        "measure": "Human gate coverage",
+        "meets_target_at_95": null,
+        "passed": true,
+        "sample": "60 cases",
+        "target": ">= 1.0000"
+      },
+      {
+        "actual": null,
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-10",
+        "measure": "Audit chain integrity (+ tamper test)",
+        "meets_target_at_95": null,
+        "passed": null,
+        "sample": null,
+        "target": "1.0000"
+      },
+      {
+        "actual": null,
+        "ci_high": null,
+        "ci_low": null,
+        "id": "SC-11",
+        "measure": "Vision transcription balance pass rate",
+        "meets_target_at_95": null,
+        "passed": null,
+        "sample": "0 rows / 0 cases",
+        "target": ">= 0.9500"
+      }
+    ],
+    "timing": {
+      "mean_seconds": "0.655",
+      "p50_seconds": "0.787",
+      "p95_seconds": "1.275"
+    },
+    "worst_errors": [
+      {
+        "case_id": "case_0039",
+        "error_score": 203,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_BANK_HIGH_CASH_DEPOSITS"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "CASH_HEAVY"
+        ],
+        "txn_misses": 186
+      },
+      {
+        "case_id": "case_0044",
+        "error_score": 200,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_BANK_HIGH_NON_OPERATING_CREDITS",
+          "FND_BANK_OWNER_CAPITAL_AS_INFLOW"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "OWNER_CAPITAL_INFLATION"
+        ],
+        "txn_misses": 163
+      },
+      {
+        "case_id": "case_0045",
+        "error_score": 196,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_BANK_ROUND_TRIPPING",
+          "FND_REC_DECLARED_REVENUE_MISMATCH"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 169
+      },
+      {
+        "case_id": "case_0035",
+        "error_score": 190,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_BANK_ROUND_TRIPPING",
+          "FND_REC_DECLARED_REVENUE_MISMATCH"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 163
+      },
+      {
+        "case_id": "case_0003",
+        "error_score": 189,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_REC_UNDISCLOSED_EMI"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 172
+      },
+      {
+        "case_id": "case_0006",
+        "error_score": 188,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_REC_UNDISCLOSED_EMI"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 171
+      },
+      {
+        "case_id": "case_0011",
+        "error_score": 186,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_BANK_HIGH_NON_OPERATING_CREDITS",
+          "FND_BANK_OWNER_CAPITAL_AS_INFLOW"
+        ],
+        "page_misses": 1,
+        "personas": [
+          "OWNER_CAPITAL_INFLATION"
+        ],
+        "txn_misses": 159
+      },
+      {
+        "case_id": "case_0014",
+        "error_score": 185,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_BANK_HIGH_NON_OPERATING_CREDITS",
+          "FND_BANK_OWNER_CAPITAL_AS_INFLOW"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "OWNER_CAPITAL_INFLATION"
+        ],
+        "txn_misses": 161
+      },
+      {
+        "case_id": "case_0050",
+        "error_score": 185,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_REC_UNDISCLOSED_EMI"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 168
+      },
+      {
+        "case_id": "case_0017",
+        "error_score": 181,
+        "false_positives": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 173
+      },
+      {
+        "case_id": "case_0043",
+        "error_score": 181,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [
+          "FND_REC_UNDISCLOSED_EMI"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 164
+      },
+      {
+        "case_id": "case_0060",
+        "error_score": 181,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_REC_UNDISCLOSED_EMI"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 164
+      },
+      {
+        "case_id": "case_0058",
+        "error_score": 179,
+        "false_positives": [
+          "FND_BANK_INSUFFICIENT_HISTORY",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_IMAGE_ONLY_PAGES"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [
+          "FND_BANK_BOUNCES"
+        ],
+        "page_misses": 0,
+        "personas": [
+          "FREQUENT_BOUNCES"
+        ],
+        "txn_misses": 162
+      },
+      {
+        "case_id": "case_0026",
+        "error_score": 174,
+        "false_positives": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 166
+      },
+      {
+        "case_id": "case_0013",
+        "error_score": 171,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 167
+      },
+      {
+        "case_id": "case_0007",
+        "error_score": 170,
+        "false_positives": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "CLEAN"
+        ],
+        "txn_misses": 162
+      },
+      {
+        "case_id": "case_0016",
+        "error_score": 170,
+        "false_positives": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "HIDDEN_EMI"
+        ],
+        "txn_misses": 162
+      },
+      {
+        "case_id": "case_0056",
+        "error_score": 169,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 162
+      },
+      {
+        "case_id": "case_0009",
+        "error_score": 168,
+        "false_positives": [
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L5",
+        "missed_planted": [],
+        "page_misses": 0,
+        "personas": [
+          "ROUND_TRIPPING"
+        ],
+        "txn_misses": 164
+      },
+      {
+        "case_id": "case_0020",
+        "error_score": 167,
+        "false_positives": [
+          "FND_REC_DECLARED_REVENUE_MISMATCH",
+          "FND_POL_INCOME_NOT_COMPUTABLE",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_MISSING_REQUIRED",
+          "FND_DOC_UNKNOWN_PAGES",
+          "FND_DOC_HIGH_UNCLASSIFIED"
+        ],
+        "invalid_citations": [],
+        "layout": "L6",
+        "missed_planted": [],
+        "page_misses": 1,
+        "personas": [
+          "CLEAN"
+        ],
+        "txn_misses": 159
+      }
+    ]
+  }
+}

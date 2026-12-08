@@ -200,7 +200,7 @@ Approved by the user on 2026-12-07; runs ahead of Phase 2. Acceptance criteria a
 | EV-01 Frozen dataset splits + checksums | DONE (2026-12-07, D-067) |
 | EV-02 Cost & latency telemetry | DONE (2026-12-07, D-068) |
 | EV-03 Confidence intervals & breakdowns | DONE (2026-12-07, D-069) |
-| EV-04 Variant comparison (rules only / Nemotron / GPT) | NEXT — needs API keys |
+| EV-04 Variant comparison (rules only / Bedrock Nemotron Super + Kimi K2.5 vision) | DONE 2026-12-08 (D-075; GPT comparison optional) |
 | EV-05 Error analysis & fix loop (SC-6, SC-8 first) | TODO |
 | EV-06 LLM-as-judge for qualitative findings | TODO |
 | EV-07 CI regression gate (GitHub Actions) | DONE (core): backend `ci.yml`, `eval/gate.py`, `thresholds.yaml`, `baseline_ci.json`; weekly real-LLM run + PROMPT_VERSION check deferred; first GitHub run unverified |

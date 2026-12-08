@@ -104,9 +104,9 @@ def summarize_case_usage(records: list[LLMCallRecord], pricing: Pricing) -> dict
         bucket["input_tokens"] += rec.input_tokens or 0
         bucket["output_tokens"] += rec.output_tokens or 0
         bucket["latency_ms"] += rec.latency_ms
-        if not rec.ok:
-            continue  # errored calls carry no usage data; they are counted in failed_calls
-        cost = call_cost_inr(rec, pricing)
+        if not rec.ok and (rec.input_tokens is None or rec.output_tokens is None):
+            continue  # an error without usage data: nothing known to price (still counted)
+        cost = call_cost_inr(rec, pricing)  # failed calls WITH usage were billed: priced too
         if cost is None:
             unpriced.add(rec.model)
         else:

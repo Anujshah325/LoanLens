@@ -2,7 +2,7 @@
 app/services/llm.py
 -------------------
 Centralized lazy LLM factory and identity helper (M12, P0-04).
-Supports openai, anthropic, nvidia, and dev/test-only mock mode (D-020, D-027).
+Supports openai, anthropic, nvidia, bedrock (D-073) and dev/test-only mock mode (D-020, D-027).
 """
 
 import logging
@@ -72,7 +72,56 @@ def _build_provider_model(provider: str, model_id: str) -> BaseChatModel | None:
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             callbacks=[UsageCallbackHandler(provider, model_id)],
         )
+    if provider == "bedrock" and settings.AWS_BEARER_TOKEN_BEDROCK:
+        logger.info("Using LLM provider: bedrock (%s, %s)", model_id, settings.BEDROCK_REGION)
+        return _bedrock_model(model_id)
     return None
+
+
+def bedrock_base_url(region: str) -> str:
+    """Bedrock's OpenAI-compatible endpoint (D-073). Bedrock API keys created in the console's
+    project view are only allowed here; the native Converse API refuses them."""
+    return f"https://bedrock-mantle.{region}.api.aws/v1"
+
+
+# Structured-output method per Bedrock model, measured 2026-12-08 (scripts/bedrock_smoke.py):
+# - nemotron-super-3-120b: strict `json_schema` output is broken on Bedrock (invalid JSON such as
+#   `"confidence": "reason"`, or looping to max_tokens); function calling returns valid JSON.
+# - nemotron-nano-12b-v2 / gemma-3-12b-it: no tool calls (function calling returns None);
+#   `json_schema` works. Unlisted models use `json_schema`; re-run the smoke test for new ones.
+BEDROCK_STRUCTURED_METHOD: dict[str, str] = {
+    "nvidia.nemotron-super-3-120b": "function_calling",
+}
+
+
+def _bedrock_model(model_id: str) -> BaseChatModel:
+    """Bedrock via its OpenAI-compatible endpoint, authenticated with a Bedrock API key sent
+    as a bearer token. The MinIO AWS_* storage keys are never involved."""
+    default_method = BEDROCK_STRUCTURED_METHOD.get(model_id, "json_schema")
+
+    class BedrockChatOpenAI(ChatOpenAI):  # defined here: tests may swap ChatOpenAI out
+        """Structured output with the method that works for this model on Bedrock."""
+
+        def with_structured_output(self, schema=None, *, method=default_method, **kwargs):
+            return super().with_structured_output(schema, method=method, **kwargs)
+
+    return BedrockChatOpenAI(
+        model=model_id,
+        api_key=settings.AWS_BEARER_TOKEN_BEDROCK,
+        base_url=bedrock_base_url(settings.BEDROCK_REGION),
+        temperature=0,
+        max_tokens=4096,
+        timeout=settings.LLM_TIMEOUT_SECONDS,
+        max_retries=0,  # tenacity (llm_retry) owns retries
+        # NVIDIA models are verbose by default (54 vs 3 tokens for a short answer, measured
+        # 2026-12-08); the same switch as the NVIDIA provider keeps them terse.
+        extra_body=(
+            {"chat_template_kwargs": {"enable_thinking": False}}
+            if model_id.startswith("nvidia.")
+            else None
+        ),
+        callbacks=[UsageCallbackHandler("bedrock", model_id)],
+    )
 
 
 def build_llm(model_override: str | None = None) -> BaseChatModel | None:
@@ -93,6 +142,7 @@ def build_llm(model_override: str | None = None) -> BaseChatModel | None:
         "openai": settings.OPENAI_MODEL,
         "anthropic": settings.ANTHROPIC_MODEL,
         "nvidia": settings.NVIDIA_MODEL,
+        "bedrock": settings.BEDROCK_MODEL,
     }
     if provider not in default_model_attr:
         raise ValueError(f"Unsupported LLM_PROVIDER: '{settings.LLM_PROVIDER}'")
@@ -106,6 +156,7 @@ def build_llm(model_override: str | None = None) -> BaseChatModel | None:
         "openai": "OPENAI_API_KEY",
         "anthropic": "ANTHROPIC_API_KEY",
         "nvidia": "NVIDIA_API_KEY",
+        "bedrock": "AWS_BEARER_TOKEN_BEDROCK",
     }
     if not is_dev_or_test:
         raise ValueError(

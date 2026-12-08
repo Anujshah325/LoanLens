@@ -203,3 +203,20 @@ async def test_unsafe_request_id_is_replaced():
     assert len(resp.headers["X-Request-ID"]) == 36  # a fresh UUID
     ok = await _get("/echo", headers={"X-Request-ID": "trace-abc.123"})
     assert ok.headers["X-Request-ID"] == "trace-abc.123"
+
+
+# --- statement header merged by a vision transcription (seen on Bedrock, 2026-12-08) --------
+
+
+def test_period_end_is_read_when_header_fields_run_together():
+    from app.extractors.bank_statement import parse_header
+
+    merged = (
+        "Northwind Co-operative Bank — STATEMENT OF ACCOUNT Account Holder: Niman Packaging | "
+        "Statement Period: 01/10/2024 to 30/09/2026 Opening Balance: 3,44,000.00 | "
+        "Closing Balance: 63,59,144.28"
+    )
+    meta = parse_header(merged)
+    assert (meta["period_start"], meta["period_end"]) == ("2024-10-01", "2026-09-30")
+    spaced = parse_header("Statement Period: 01 Oct 2024 to 30 Sep 2026")
+    assert (spaced["period_start"], spaced["period_end"]) == ("2024-10-01", "2026-09-30")

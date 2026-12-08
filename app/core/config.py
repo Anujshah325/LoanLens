@@ -4,16 +4,18 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _VALID_APP_ENVS = frozenset({"dev", "test", "staging", "prod"})
-_VALID_LLM_PROVIDERS = frozenset({"openai", "anthropic", "nvidia", "mock"})
+_VALID_LLM_PROVIDERS = frozenset({"openai", "anthropic", "nvidia", "bedrock", "mock"})
 _PROVIDER_KEY_ATTR: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "nvidia": "NVIDIA_API_KEY",
+    "bedrock": "AWS_BEARER_TOKEN_BEDROCK",
 }
 _PROVIDER_MODEL_ATTR: dict[str, str] = {
     "openai": "OPENAI_MODEL",
     "anthropic": "ANTHROPIC_MODEL",
     "nvidia": "NVIDIA_MODEL",
+    "bedrock": "BEDROCK_MODEL",
 }
 
 
@@ -79,7 +81,7 @@ class Settings(BaseSettings):
     POSTGRES_SSL: str | None = None
 
     # --- LLM Provider ---
-    # Supported values: "openai" | "anthropic" | "nvidia" | "mock" ("mock" only in dev/test)
+    # Supported values: "openai" | "anthropic" | "nvidia" | "bedrock" | "mock" (mock: dev/test)
     LLM_PROVIDER: str = "openai"
     OPENAI_API_KEY: str | None = None
     OPENAI_MODEL: str = "gpt-4o"
@@ -87,6 +89,11 @@ class Settings(BaseSettings):
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
     NVIDIA_API_KEY: str | None = None
     NVIDIA_MODEL: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    # Amazon Bedrock (D-073): a Bedrock API key, sent as a bearer token to Bedrock's
+    # OpenAI-compatible endpoint. Its own region so it never collides with AWS_REGION (storage).
+    AWS_BEARER_TOKEN_BEDROCK: str | None = None
+    BEDROCK_REGION: str = "us-east-1"
+    BEDROCK_MODEL: str = "nvidia.nemotron-super-3-120b"
     LLM_TIMEOUT_SECONDS: int = 120
     LLM_MAX_RETRIES: int = 3
     ENABLE_VISION: bool = True
@@ -256,6 +263,7 @@ class Settings(BaseSettings):
             "openai": "gpt-4o",
             "anthropic": self.ANTHROPIC_MODEL,
             "nvidia": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "bedrock": "nvidia.nemotron-nano-12b-v2",
         }
         return default_vision.get(provider)
 

@@ -22,3 +22,30 @@ models:
     input_usd_per_million: null
     output_usd_per_million: null
     note: "Free-tier credits on build.nvidia.com; no list price set. Fill in to price it."
+
+  # --- Amazon Bedrock (D-073). Prices as shown in the user's Bedrock model catalog on
+  # 2026-12-08 (region-specific; re-check the console before publishing).
+  nvidia.nemotron-super-3-120b:
+    input_usd_per_million: "0.15"
+    output_usd_per_million: "0.67"
+    note: "Bedrock catalog price, 2026-12-08."
+  nvidia.nemotron-nano-12b-v2:
+    input_usd_per_million: null
+    output_usd_per_million: null
+    note: "Vision model; price not visible in the catalog screenshot. Fill in from the console."
+  google.gemma-3-12b-it:
+    input_usd_per_million: null
+    output_usd_per_million: null
+    note: "Vision model; price not visible in the catalog screenshot. Fill in from the console."
+  moonshotai.kimi-k2.5:
+    input_usd_per_million: "0.62"
+    output_usd_per_million: "3.09"
+    note: "Bedrock catalog price, 2026-12-08. Best vision model in the 2-page bake-off."
+  mistral.ministral-3-14b-instruct:
+    input_usd_per_million: null
+    output_usd_per_million: null
+    note: "Vision runner-up in the bake-off; price not yet read from the console."
+  qwen.qwen3-vl-235b-a22b-instruct:
+    input_usd_per_million: null
+    output_usd_per_million: null
+    note: "Vision runner-up (slower); price not yet read from the console."

@@ -108,6 +108,17 @@ def _amount_in(rx: re.Pattern[str], text: str) -> Decimal | None:
     return parse_amount(token.group(0)) if token else None
 
 
+def _leading_date(text: str) -> date | None:
+    """The date at the start of `text`, which may run on into other header fields when a
+    vision transcription merges header lines ("30/09/2026 Opening Balance: 3,44,000.00")."""
+    tokens = text.split()
+    for n in (1, 2, 3):  # "30/09/2026", "30 Sep" (never alone), "30 Sep 2026"
+        parsed = parse_date(" ".join(tokens[:n]))
+        if parsed is not None:
+            return parsed
+    return None
+
+
 def parse_header(text: str) -> dict[str, Any]:
     """Statement metadata from the first page text (regex based)."""
     flat = "\n".join(normalise_text(line) for line in text.splitlines() if line.strip())
@@ -132,7 +143,7 @@ def parse_header(text: str) -> dict[str, Any]:
     if m := IFSC_RE.search(flat):
         meta["ifsc"] = m.group(0)
     if m := _PERIOD_RE.search(flat):
-        start, end = parse_date(m.group(1)), parse_date(m.group(2))
+        start, end = _leading_date(m.group(1)), _leading_date(m.group(2))
         meta["period_start"] = start.isoformat() if start else None
         meta["period_end"] = end.isoformat() if end else None
     opening, closing = _amount_in(_OPENING_RE, flat), _amount_in(_CLOSING_RE, flat)
