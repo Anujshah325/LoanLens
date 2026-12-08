@@ -10,7 +10,7 @@
 | Current phase | **Phase 1 — Core Value (COMPLETE)** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`) |
 | **NEXT task** | **EV-04 variant comparison** ([EVALUATION_PLAN.md](EVALUATION_PLAN.md)) — needs the user's NVIDIA + OpenAI keys in `.env`; then EV-05 error analysis. Phase 2 (`P2-01`+) follows. |
 | Then | Phase 2 (GST/ITR) → Phase 3 (Financials/Bureau/KYC/Loans & AI review) → Phase 4 |
-| Verified baseline | `uv run pytest -q` → **594 passed, 33 skipped** (2026-12-07, after EV-01…EV-03); `tests/integration` on local Postgres 15 (`TEST_DATABASE_URL`): **60 passed / 60**; `eval.run --schema loanlens_eval` Postgres-mode smoke on `ci` data: OK; `ruff check app eval synth migrations` clean. |
+| Verified baseline | `uv run pytest -q` → **633 passed, 33 skipped** (2026-12-08, after EV-07 + edge-case pass D-072); `tests/integration` on local Postgres 15 (`TEST_DATABASE_URL`): **60 passed / 60**; `eval.run --schema loanlens_eval` Postgres-mode smoke on `ci` data: OK; `ruff check app eval synth migrations tests` clean; ci_v1 eval gate passes. |
 | Last updated | 2026-12-07 — Evaluation credibility EV-01…EV-03 (splits + checksums, cost telemetry, confidence intervals) |
 
 ## In progress / handoff notes

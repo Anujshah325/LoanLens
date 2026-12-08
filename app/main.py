@@ -12,7 +12,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from langgraph.checkpoint.memory import MemorySaver
@@ -31,10 +31,12 @@ from app.api.routers.submissions import router as submissions_router
 from app.core.cleanup import run_cleanup
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, init_db
+from app.core.errors import ValidationFailedError
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
 from app.core.rate_limit import limiter
 from app.core.storage import check_storage_ready
+from app.domain.models import reject_control_chars
 from app.engine.policy import PolicyValidationError
 from app.services.policy_service import load_profiles_from_dir, sync_profiles
 from app.services.reviewer_service import bootstrap_admin_if_needed
@@ -139,6 +141,19 @@ async def lifespan(app: FastAPI):
     print("[shutdown] Shutting down server...", flush=True)
 
 
+async def reject_control_chars_in_query(request: Request) -> None:
+    """Query strings must not carry NUL/control characters (Postgres cannot store NUL; a
+    stray one would otherwise surface as a 500 instead of a 422)."""
+    for key, value in request.query_params.multi_items():
+        try:
+            reject_control_chars([key, value])
+        except ValueError as exc:
+            raise ValidationFailedError(
+                "Query parameters must not contain control characters.",
+                details={"field": key[:50]},
+            ) from exc
+
+
 app = FastAPI(
     title="LoanLens API",
     description=(
@@ -148,6 +163,7 @@ app = FastAPI(
     ),
     version=settings.APP_VERSION,
     lifespan=lifespan,
+    dependencies=[Depends(reject_control_chars_in_query)],
 )
 app.state.checkpointer = None
 app.state.checkpointer_type = "uninitialized"

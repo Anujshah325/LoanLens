@@ -12,6 +12,7 @@ If the caller already sends an X-Request-ID header (e.g., from a frontend or
 API gateway), that value is preserved — this supports end-to-end tracing
 across multiple services.
 """
+import re
 import uuid
 from contextvars import ContextVar
 
@@ -20,6 +21,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 # Module-level ContextVar — readable from any coroutine in the same request context.
 # Use get_request_id() to retrieve it in loggers, MLflow tags, etc.
 _request_id_var: ContextVar[str] = ContextVar("request_id", default="no-request-id")
+# A client-supplied ID is echoed in a header and written to every log line, so only a short
+# plain token is trusted; anything else (too long, spaces, control characters) is replaced.
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
 
 def get_request_id() -> str:
@@ -36,7 +40,10 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
       2. Falls back to generating a fresh UUID4 if none is provided.
     """
     async def dispatch(self, request, call_next):
-        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        supplied = request.headers.get("X-Request-ID")
+        request_id = (
+            supplied if supplied and _SAFE_REQUEST_ID_RE.match(supplied) else str(uuid.uuid4())
+        )
         request.state.request_id = request_id
         token = _request_id_var.set(request_id)
         try:

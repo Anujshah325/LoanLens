@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.core.errors import ValidationFailedError
 from app.core.rate_limit import limiter
 from app.domain.enums import ReviewerRole
+from app.domain.models import SafeInputModel
 from app.repositories.reviewers_repo import Reviewer
 from app.services.audit_service import Actor
 from app.services.reviewer_service import (
@@ -30,7 +31,7 @@ from app.services.reviewer_service import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-class CreateReviewerRequest(BaseModel):
+class CreateReviewerRequest(SafeInputModel):
     model_config = ConfigDict(extra="forbid")
 
     display_name: str = Field(min_length=1, max_length=200)

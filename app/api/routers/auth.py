@@ -5,7 +5,7 @@ Caller identity and dev-only quick-login endpoints (M02, FQ-1).
 """
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.errors import NotFoundError
 from app.core.rate_limit import limiter
 from app.domain.enums import ReviewerRole
+from app.domain.models import SafeInputModel
 from app.repositories.reviewers_repo import Reviewer
 from app.services.reviewer_service import issue_dev_operator_session, serialize_reviewer
 
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _ANY_ROLE = Depends(require_role(ReviewerRole.ADMIN, ReviewerRole.UNDERWRITER, ReviewerRole.INTAKE))
 
 
-class DevLoginRequest(BaseModel):
+class DevLoginRequest(SafeInputModel):
     model_config = ConfigDict(extra="forbid")
 
     role: ReviewerRole

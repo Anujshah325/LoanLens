@@ -39,6 +39,11 @@ _CURRENCY_RE = re.compile(r"^(?:₹|rs\.?|inr)\s*", re.IGNORECASE)
 _MARKER_RE = re.compile(r"\s*(cr|dr)\.?$", re.IGNORECASE)  # "1,234.00 Cr" and "1,234.00Cr"
 _NUMBER_RE = re.compile(r"^\d{1,3}(?:,\d{2,3})*(?:\.\d+)?$|^\d+(?:\.\d+)?$")
 _BLANKS = frozenset({"", "-", "--", "—", "–", "nil", "n/a", "na"})
+_RUPEE_SUFFIX_RE = re.compile(r"\s*/-$")  # "1,234/-" (Indian "and no paise")
+# DB columns are NUMERIC(18,2): at most 16 integer digits and 2 decimals. Anything larger is
+# OCR noise (e.g. a reference number in the amount column) and would abort the whole insert.
+MAX_INTEGER_DIGITS = 16
+MAX_DECIMAL_PLACES = 2
 
 
 @dataclass(frozen=True)
@@ -59,17 +64,22 @@ def parse_amount_detail(text: str | None) -> ParsedAmount | None:
     negative = False
     if s.startswith("(") and s.endswith(")"):
         negative, s = True, s[1:-1].strip()
+    s = _RUPEE_SUFFIX_RE.sub("", s)
     marker = None
     m = _MARKER_RE.search(s)
     if m:
         marker = m.group(1).upper()
         s = s[: m.start()].strip()
-    if s.startswith("-"):
-        negative, s = True, s[1:].strip()
-    s = _CURRENCY_RE.sub("", s).strip()
-    if s.startswith("-"):  # "INR -1,234.00"
-        negative, s = True, s[1:].strip()
+    for _ in range(2):  # sign before or after the currency: "-₹ 1,234", "INR -1,234.00"
+        if s.startswith("-"):
+            negative, s = True, s[1:].strip()
+        elif s.startswith("+"):
+            s = s[1:].strip()
+        s = _CURRENCY_RE.sub("", s).strip()
     if not _NUMBER_RE.match(s):
+        return None
+    whole, _, frac = s.replace(",", "").partition(".")
+    if len(whole.lstrip("0")) > MAX_INTEGER_DIGITS or len(frac) > MAX_DECIMAL_PLACES:
         return None
     try:
         value = Decimal(s.replace(",", ""))
@@ -107,18 +117,29 @@ _DATE_FORMATS = (
 )
 
 
+# Plausibility bounds: an OCR misread such as "01/01/0001" must not become a real date (it
+# would stretch the statement window over centuries).
+MIN_PLAUSIBLE_YEAR = 1950
+MAX_PLAUSIBLE_YEAR = 2100
+_TIME_SUFFIX_RE = re.compile(r"\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?$", re.IGNORECASE)
+_SEPT_RE = re.compile(r"\bsept\b", re.IGNORECASE)
+
+
 def parse_date(text: str | None) -> date | None:
-    """Day-first date parsing over common Indian statement formats. None if not a date."""
+    """Day-first date parsing over common Indian statement formats (a trailing time such as
+    `10:30` or `10:30:00 AM` is ignored; `Sept` reads as `Sep`). None if not a plausible date."""
     if not text:
         return None
     s = normalise_text(text).strip(" ,")
+    s = _SEPT_RE.sub("Sep", _TIME_SUFFIX_RE.sub("", s))
     if not s or len(s) > 20:
         return None
     for fmt in _DATE_FORMATS:
         try:
-            return datetime.strptime(s, fmt).date()
+            parsed = datetime.strptime(s, fmt).date()
         except ValueError:
             continue
+        return parsed if MIN_PLAUSIBLE_YEAR <= parsed.year <= MAX_PLAUSIBLE_YEAR else None
     return None
 
 

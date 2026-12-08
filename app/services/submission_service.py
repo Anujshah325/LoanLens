@@ -321,7 +321,7 @@ async def create_presigned_upload(
         db,
         application_id=application_id,
         sub=sub,
-        original_filename=original_filename,
+        original_filename=clean_upload_filename(original_filename),
         content_type=normalized_ct,
         declared_doc_type=declared,
         status=SubmissionFileStatus.PENDING_UPLOAD,
@@ -406,6 +406,17 @@ async def upload_file_direct(
         row.file_size_bytes = stored_size
     await db.commit()
     return _file_view(row)
+
+
+def clean_upload_filename(name: str | None) -> str | None:
+    """Browser-supplied multipart filename made safe to store (it is display text only;
+    storage keys are UUIDs): drop any client path (e.g. a Windows fakepath prefix), control
+    characters and surrounding spaces, and cut to the 300-character column."""
+    if not name:
+        return None
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip()
+    return base[:300] or None
 
 
 async def remove_file(

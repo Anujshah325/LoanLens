@@ -349,12 +349,18 @@ async def get_findings_payload(
     return {"items": [_serialize_finding(f) for f in sort_findings(rows)]}
 
 
+_PG_INT_MAX = 2_147_483_647  # Postgres INTEGER; larger values would fail as a 500
+
+
 def _parse_txn_cursor(cursor: str | None) -> tuple[date | None, int | None]:
     if not cursor:
         return None, None
     try:
         date_str, row_str = cursor.split("|", 1)
-        return date.fromisoformat(date_str), int(row_str)
+        row = int(row_str)
+        if not 0 <= row <= _PG_INT_MAX:
+            raise ValueError("row index out of range")
+        return date.fromisoformat(date_str), row
     except ValueError as exc:
         raise ValidationFailedError("Invalid transaction pagination cursor.") from exc
 

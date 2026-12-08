@@ -42,7 +42,36 @@ class DomainModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class DomainInputModel(BaseModel):
+# NUL and other C0 control characters (tab, newline and carriage return are allowed). Postgres
+# TEXT cannot store NUL at all, so letting one through turns a bad request into a 500.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+MAX_TENURE_MONTHS = 600  # 50 years: a sanity bound, not a credit policy (policies set their own)
+
+
+def reject_control_chars(value: Any) -> Any:
+    """Raise ValueError if any string inside `value` (recursively) has a control character."""
+    if isinstance(value, str):
+        if _CONTROL_CHARS_RE.search(value):
+            raise ValueError("must not contain control characters (e.g. NUL).")
+    elif isinstance(value, dict):
+        for item in value.values():
+            reject_control_chars(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            reject_control_chars(item)
+    return value
+
+
+class SafeInputModel(BaseModel):
+    """Request body base: every string field is checked for control characters."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_control_chars(cls, data: Any) -> Any:
+        return reject_control_chars(data)
+
+
+class DomainInputModel(SafeInputModel):
     """Base input domain model rejecting unknown fields."""
 
     model_config = ConfigDict(extra="forbid")
@@ -113,7 +142,7 @@ class LoanApplicationCreate(DomainInputModel):
     declared_gstin: str | None = Field(default=None, max_length=15)
     # Money: NUMERIC(18,2) in the DB — reject >2 decimals instead of letting Postgres round.
     requested_amount: Decimal = Field(gt=Decimal("0"), max_digits=18, decimal_places=2)
-    requested_tenure_months: int = Field(gt=0)
+    requested_tenure_months: int = Field(gt=0, le=MAX_TENURE_MONTHS)
     # Ratio, NUMERIC(9,6): 0 < r < 1 (e.g. "0.165000" = 16.5% p.a.), so "16.5" is rejected.
     requested_interest_rate_annual: Decimal | None = Field(
         default=None, gt=Decimal("0"), lt=Decimal("1"), max_digits=9, decimal_places=6
@@ -136,6 +165,12 @@ class LoanApplicationCreate(DomainInputModel):
         if isinstance(value, float):
             raise ValueError("must be sent as a string (e.g. \"150000.00\"), not a float.")
         return value
+
+    @field_validator(*_DECIMAL_FIELDS, mode="after")
+    @classmethod
+    def _no_negative_zero(cls, value: Decimal | None) -> Decimal | None:
+        """`-0.00` is valid input but would be stored and shown as "-0.00"."""
+        return abs(value) if value is not None and value == 0 else value
 
     @model_validator(mode="after")
     def _pan_matches_gstin(self) -> "LoanApplicationCreate":
@@ -183,7 +218,7 @@ class LoanApplicationPatch(DomainInputModel):
     requested_amount: Decimal | None = Field(
         default=None, gt=Decimal("0"), max_digits=18, decimal_places=2
     )
-    requested_tenure_months: int | None = Field(default=None, gt=0)
+    requested_tenure_months: int | None = Field(default=None, gt=0, le=MAX_TENURE_MONTHS)
     requested_interest_rate_annual: Decimal | None = Field(
         default=None, gt=Decimal("0"), lt=Decimal("1"), max_digits=9, decimal_places=6
     )
@@ -204,6 +239,11 @@ class LoanApplicationPatch(DomainInputModel):
         if isinstance(value, float):
             raise ValueError('must be sent as a string (e.g. "150000.00"), not a float.')
         return value
+
+    @field_validator(*_DECIMAL_FIELDS, mode="after")
+    @classmethod
+    def _no_negative_zero(cls, value: Decimal | None) -> Decimal | None:
+        return abs(value) if value is not None and value == 0 else value
 
     @field_validator("declared_pan")
     @classmethod

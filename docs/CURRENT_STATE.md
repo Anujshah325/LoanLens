@@ -1,6 +1,6 @@
 # CURRENT_STATE.md — What the Code Does Today
 
-> Verified against the code on **2026-12-06** after **Phase 1 completion** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`, `D-061`). Branch `dev`. Test baseline: **594 passed, 33 skipped** offline (2026-12-07, after EV-01…EV-03) (`uv run pytest -q`) plus real-Postgres `@pytest.mark.postgres` integration verification and Chrome UI captures (`eval/screenshots/`). Update this file whenever behaviour changes (R-24.5). For the full multi-phase target design see [ARCHITECTURE.md](ARCHITECTURE.md).
+> Verified against the code on **2026-12-06** after **Phase 1 completion** (`P0-01`…`P0-09`, `P1-01`…`P1-15`, `FQ-1`, `D-061`). Branch `dev`. Test baseline: **633 passed, 33 skipped** offline (2026-12-08, after EV-07 + edge-case pass D-072) (`uv run pytest -q`) plus real-Postgres `@pytest.mark.postgres` integration verification and Chrome UI captures (`eval/screenshots/`). Update this file whenever behaviour changes (R-24.5). For the full multi-phase target design see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

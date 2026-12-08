@@ -383,6 +383,9 @@ async def get_application_view(
     )
 
 
+_PG_INT_MAX = 2_147_483_647  # Postgres INTEGER; larger values would fail as a 500
+
+
 def _parse_list_cursor(
     cursor: str | None, *, is_in_review: bool
 ) -> tuple[int | None, datetime | None, uuid.UUID | None]:
@@ -393,7 +396,10 @@ def _parse_list_cursor(
         if is_in_review:
             if len(parts) != 3:
                 raise ValueError("Expected 3 cursor parts")
-            return int(parts[0]), datetime.fromisoformat(parts[1]), uuid.UUID(parts[2])
+            tier = int(parts[0])
+            if not 0 <= tier <= _PG_INT_MAX:
+                raise ValueError("tier out of range")
+            return tier, datetime.fromisoformat(parts[1]), uuid.UUID(parts[2])
         if len(parts) != 2:
             raise ValueError("Expected 2 cursor parts")
         return None, datetime.fromisoformat(parts[0]), uuid.UUID(parts[1])

@@ -28,8 +28,8 @@ _AUDIT_ROLE_DEP = Depends(require_role(ReviewerRole.ADMIN, ReviewerRole.UNDERWRI
 @limiter.limit("10/minute")
 async def verify_audit_chain_v2(
     request: Request,
-    from_seq: int = Query(1, ge=1),
-    to_seq: int | None = Query(None, ge=1),
+    from_seq: int = Query(1, ge=1, le=2**63 - 1),  # BIGINT sequence
+    to_seq: int | None = Query(None, ge=1, le=2**63 - 1),
     db: AsyncSession = Depends(get_db),  # noqa: B008
     reviewer: Reviewer = _AUDIT_ROLE_DEP,
 ):

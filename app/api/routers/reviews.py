@@ -9,7 +9,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
@@ -24,6 +24,7 @@ from app.domain.enums import (
     TxnCategory,
     TxnDirection,
 )
+from app.domain.models import SafeInputModel
 from app.repositories.reviewers_repo import Reviewer
 from app.services.decision_service import submit_decision
 from app.services.review_package import (
@@ -42,7 +43,7 @@ _REVIEW_READER = Depends(require_role(ReviewerRole.ADMIN, ReviewerRole.UNDERWRIT
 _UNDERWRITER_ONLY = Depends(require_role(ReviewerRole.UNDERWRITER))
 
 
-class DecisionSubmitRequest(BaseModel):
+class DecisionSubmitRequest(SafeInputModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: DecisionType
